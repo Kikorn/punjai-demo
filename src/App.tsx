@@ -15,6 +15,7 @@ import provinces from "./provinces.json";
 import { FxAreas, FxIcons, provinceInfo, zoomTier } from "./DisasterFX";
 import { PersonThrower, PinMarkers, type Pin } from "./PersonPin";
 import { RescueLayer, rescueRoute } from "./RescueRoute";
+import { WorldMap, eventLevel, eventTitle, type HazardEvent } from "./WorldMap";
 
 const icons: Record<string, ReactNode> = {
   map: (
@@ -417,6 +418,8 @@ function App() {
   const [disaster, setDisaster] = useState(0);
   const [province, setProvince] = useState("เชียงใหม่");
   const [sheet, setSheet] = useState(false);
+  const [scope, setScope] = useState(0); // 0 ประเทศไทย, 1 อาเซียน, 2 ทั่วโลก
+  const [event, setEvent] = useState<HazardEvent | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
   const [activePin, setActivePin] = useState<number | null>(null);
   const pinIdRef = useRef(0);
@@ -793,6 +796,14 @@ function App() {
     flyTo({ cx: x, cy: y, w: Math.min(currentView().w, 224) });
     setRouting(false);
   }
+  // จากแผนที่ภูมิภาค/โลก เข้าแผนที่จังหวัด โดยเริ่มจากภาพทั้งประเทศแล้วซูมเข้า
+  function enterProvince(name: string, from: HazardEvent | null = null) {
+    setScope(0);
+    setEvent(from);
+    if (from) setDisaster(from.kind === "quake" ? 1 : 2);
+    commitView(null, true);
+    pickProvince(name);
+  }
   function showRegionalMap() {
     flyTo({ cx: 181, cy: 162, w: Math.max(352, 308 * aspectRef.current) });
   }
@@ -1068,7 +1079,24 @@ function App() {
                         <i />
                       </button>,
                     )}
-                    <div className="disaster-control">
+                    <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-2 grid flex-none grid-cols-3 gap-1 rounded-xl bg-[var(--soft)] p-1">
+                      {["ประเทศไทย", "อาเซียน", "ทั่วโลก"].map((label, i) => (
+                        <button
+                          key={label}
+                          type="button"
+                          aria-pressed={scope === i}
+                          className={`rounded-lg py-1.5 text-[12px] font-bold ${scope === i ? "bg-[var(--surface)] shadow-sm" : "text-[var(--muted)]"}`}
+                          onClick={() => {
+                            setScope(i);
+                            setEvent(null);
+                            setRouting(false);
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="disaster-control" style={scope ? { display: "none" } : undefined}>
                       <label>
                         <span className="water">
                           <Icon name="water" size={18} />
@@ -1113,6 +1141,7 @@ function App() {
                     </div>
                     <div
                       className="hazard-map"
+                      style={scope ? { display: "none" } : undefined}
                       ref={hazardMapRef}
                       onPointerDown={onMapPointerDown}
                       onPointerMove={onMapPointerMove}
@@ -1266,7 +1295,36 @@ function App() {
                         onLand={dropPin}
                       />
                     </div>
-                    {sheet && (
+                    {scope > 0 && (
+                      <WorldMap
+                        world={scope === 2}
+                        selected={event}
+                        onSelect={(e) => (e.province ? enterProvince(e.province, e) : setEvent(e))}
+                        onProvince={enterProvince}
+                      />
+                    )}
+                    {scope > 0 && event && (
+                      <section className="sheet rescue-sheet" aria-label="รายละเอียดเหตุการณ์">
+                        <span className="grab" />
+                        <div className="sheet-top">
+                          <div className="sheet-kicker">
+                            <span /> สถานการณ์ในพื้นที่ · ข้อมูลจำลอง
+                          </div>
+                          <button className="plain sheet-close" aria-label="ปิดรายละเอียด" onClick={() => setEvent(null)}>
+                            <Icon name="close" size={15} />
+                          </button>
+                        </div>
+                        <div className="province-title">
+                          <h3>{event.place}</h3>
+                          <span className={`risk risk-${eventLevel(event)}`}>
+                            <span />
+                            {riskLabels[eventLevel(event)]}
+                          </span>
+                        </div>
+                        <p>{eventTitle(event)} ติดตามประกาศจากหน่วยงานในพื้นที่</p>
+                      </section>
+                    )}
+                    {scope === 0 && sheet && (
                       <section className="sheet rescue-sheet" aria-label="รายละเอียดพื้นที่">
                         <span className="grab" />
                         <div className="sheet-top">
@@ -1295,6 +1353,12 @@ function App() {
                               ? details[disaster]
                               : `เฝ้าระวัง${disasters[disaster]}ในพื้นที่ และติดตามประกาศจากหน่วยงานท้องถิ่น`}
                         </p>
+                        {event?.province === province && disaster === (event.kind === "quake" ? 1 : 2) && (
+                          <div className="distance">
+                            <Icon name="alert" size={14} />
+                            {eventTitle(event)} (จำลอง)
+                          </div>
+                        )}
                         {navPin && route ? (
                           <>
                             <div className="distance justify-between">
