@@ -368,7 +368,7 @@ function DropIcon() {
   );
 }
 
-function QuakeIcon() {
+export function QuakeIcon() {
   return (
     <>
       <circle r="12" fill="#ffeee9" stroke="#b8353c" strokeWidth="1.7" />
@@ -389,7 +389,7 @@ function QuakeIcon() {
   );
 }
 
-function CycloneIcon() {
+export function CycloneIcon() {
   return (
     <>
       <circle r="12" fill="#eaf0f8" stroke="#46618a" strokeWidth="1.7" />
@@ -402,7 +402,7 @@ function CycloneIcon() {
   );
 }
 
-function RainIcon() {
+export function RainIcon() {
   return (
     <>
       <circle r="12" fill="#eaf0f8" stroke="#46618a" strokeWidth="1.7" />
@@ -439,6 +439,27 @@ function SlideIcon() {
         </g>
         <path d="M-12 8c4-1.6 8 1.4 12 0s8-1.2 12 0V13H-12Z" fill="#6f4727" />
       </g>
+    </>
+  );
+}
+
+/** Landslide badge without a clipPath, so it can be used outside the province map's <defs>. */
+export function SlopeIcon() {
+  return (
+    <>
+      <circle r="12" fill="#f6ebdf" stroke="#8b5a36" strokeWidth="1.7" />
+      <path d="M-8.6 7.6L-3.6-5.2 0-.8 3.4-6 8.6 7.6Z" fill="#b08968" />
+      <path d="M-8.6 7.6L-3.6-5.2-1.6-2.6-5.8 7.6Z" fill="#8f6b4a" />
+      <g className="fx-rock">
+        <circle cx="-1" cy="-3.4" r="1.8" fill="#5e3b20" />
+      </g>
+      <g className="fx-rock" style={{ animationDelay: ".5s" }}>
+        <circle cx="2.2" cy="-4.4" r="1.3" fill="#5e3b20" />
+      </g>
+      <g className="fx-rock" style={{ animationDelay: ".95s" }}>
+        <circle cx="-3.2" cy="-2.6" r="1.2" fill="#5e3b20" />
+      </g>
+      <path d="M-8.2 7.8H8.2" stroke="#6f4727" strokeWidth="1.6" strokeLinecap="round" />
     </>
   );
 }

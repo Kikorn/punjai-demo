@@ -15,7 +15,7 @@ import provinces from "./provinces.json";
 import { FxAreas, FxIcons, provinceInfo, zoomTier } from "./DisasterFX";
 import { PersonThrower, PinMarkers, type Pin } from "./PersonPin";
 import { RescueLayer, rescueRoute } from "./RescueRoute";
-import { WorldMap, eventLevel, eventTitle, type HazardEvent } from "./WorldMap";
+import { WorldMap, eventDisaster, eventLevel, eventTitle, type HazardEvent } from "./WorldMap";
 
 const icons: Record<string, ReactNode> = {
   map: (
@@ -800,7 +800,7 @@ function App() {
   function enterProvince(name: string, from: HazardEvent | null = null) {
     setScope(0);
     setEvent(from);
-    if (from) setDisaster(from.kind === "quake" ? 1 : 2);
+    if (from) setDisaster(eventDisaster(from));
     commitView(null, true);
     pickProvince(name);
   }
@@ -1353,7 +1353,7 @@ function App() {
                               ? details[disaster]
                               : `เฝ้าระวัง${disasters[disaster]}ในพื้นที่ และติดตามประกาศจากหน่วยงานท้องถิ่น`}
                         </p>
-                        {event?.province === province && disaster === (event.kind === "quake" ? 1 : 2) && (
+                        {event?.province === province && disaster === eventDisaster(event) && (
                           <div className="distance">
                             <Icon name="alert" size={14} />
                             {eventTitle(event)} (จำลอง)

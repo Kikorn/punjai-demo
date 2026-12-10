@@ -1,4 +1,5 @@
-import { provinceAt, provinceInfo } from "./DisasterFX";
+import { memo, useMemo, type CSSProperties } from "react";
+import { CycloneIcon, QuakeIcon, RainIcon, SlopeIcon, provinceAt, provinceInfo } from "./DisasterFX";
 
 /* ข้อมูลจำลองทั้งหมด แนวชายฝั่งเป็นเส้นอย่างย่อ (lon,lat) */
 const land = [
@@ -31,15 +32,17 @@ const toProvinceMap = (lon: number, lat: number): [number, number] => [
   52.3 + ((merc(20.465) - merc(lat)) / (merc(20.465) - merc(5.613))) * 1022,
 ];
 
+export type HazardKind = "quake" | "storm" | "rain" | "landslide";
 export type HazardEvent = {
-  kind: "quake" | "storm";
+  kind: HazardKind;
   place: string;
   lon: number;
   lat: number;
-  value: number; // แผ่นดินไหว: ขนาด, พายุ: ความเร็วลม กม./ชม.
+  /** quake: magnitude, storm: wind km/h, rain: mm per 24 h, landslide: 3-day rainfall mm */
+  value: number;
   province: string | null;
 };
-const raw: [HazardEvent["kind"], string, number, number, number][] = [
+const raw: [HazardKind, string, number, number, number][] = [
   ["quake", "เชียงราย", 99.85, 19.9, 4.1],
   ["quake", "ตอนกลางของเมียนมา", 96, 21.9, 5.8],
   ["quake", "นอกฝั่งสุมาตรา", 95.8, 3.3, 6.4],
@@ -50,19 +53,168 @@ const raw: [HazardEvent["kind"], string, number, number, number][] = [
   ["storm", "อุบลราชธานี", 104.9, 15.3, 55],
   ["storm", "ทะเลจีนใต้", 112, 16, 95],
   ["storm", "ทะเลฟิลิปปินส์", 130, 15, 185],
-  ["storm", "อ่าวเบงกอล", 89, 16, 120],
+  ["storm", "อ่าวเบงกอล", 91, 15.5, 120],
   ["storm", "มหาสมุทรแอตแลนติก", -62, 22, 150],
   ["storm", "มหาสมุทรอินเดียใต้", 62, -17, 110],
+  ["rain", "สุราษฎร์ธานี", 99.3, 9.1, 135],
+  ["rain", "ภาคเหนือของเวียดนาม", 105.8, 21.2, 95],
+  ["rain", "ตอนเหนือของออสเตรเลีย", 133, -14, 160],
+  ["rain", "ตอนใต้ของบราซิล", -51.5, -28.5, 170],
+  ["landslide", "เพชรบูรณ์", 101.1, 16.4, 240],
+  ["landslide", "ชวาตะวันตก", 107.3, -6.9, 310],
+  ["landslide", "ยูนนาน", 101.5, 25.5, 210],
+  ["landslide", "ตอนใต้ของเปรู", -72, -14, 330],
 ];
 const events: HazardEvent[] = raw.map(([kind, place, lon, lat, value]) => ({
   kind, place, lon, lat, value, province: provinceAt(...toProvinceMap(lon, lat)),
 }));
 
-export const eventTitle = (e: HazardEvent) =>
-  e.kind === "quake" ? `แผ่นดินไหว ขนาด ${e.value}` : `พายุ ลม ${e.value} กม./ชม.`;
-export const eventLevel = (e: HazardEvent) =>
-  e.value >= (e.kind === "quake" ? 6 : 118) ? 3 : e.value >= (e.kind === "quake" ? 5 : 63) ? 2 : 1;
-const color = { quake: "#d64541", storm: "#2870e0" };
+/** [level 2 from, level 3 from] */
+const thresholds: Record<HazardKind, [number, number]> = {
+  quake: [5, 6],
+  storm: [63, 118],
+  rain: [90, 150],
+  landslide: [200, 300],
+};
+const titles: Record<HazardKind, (v: number) => string> = {
+  quake: (v) => `แผ่นดินไหว ขนาด ${v}`,
+  storm: (v) => `พายุ ลม ${v} กม./ชม.`,
+  rain: (v) => `ฝนตกหนัก ${v} มม./24 ชม.`,
+  landslide: (v) => `ดินถล่ม ฝนสะสม ${v} มม.`,
+};
+export const eventTitle = (e: HazardEvent) => titles[e.kind](e.value);
+export const eventLevel = (e: HazardEvent) => {
+  const [a, b] = thresholds[e.kind];
+  return e.value >= b ? 3 : e.value >= a ? 2 : 1;
+};
+/** Which tab of the province map (0 flood, 1 quake, 2 storm/rain, 3 landslide) shows this event. */
+export const eventDisaster = (e: HazardEvent) =>
+  e.kind === "quake" ? 1 : e.kind === "landslide" ? 3 : 2;
+
+const color: Record<HazardKind, string> = {
+  quake: "#d64541",
+  storm: "#2870e0",
+  rain: "#0f9aa8",
+  landslide: "#a0693a",
+};
+// ring pulse period per kind (quake is snappy, storm is slow and wide)
+const ringSecs: Record<HazardKind, number> = { quake: 1.9, storm: 3, rain: 2.6, landslide: 2.2 };
+const legend: [HazardKind, string][] = [
+  ["quake", "แผ่นดินไหว"],
+  ["storm", "พายุ"],
+  ["rain", "ฝนตก"],
+  ["landslide", "ดินถล่ม"],
+];
+
+const VIEW = {
+  world: { box: [-180, -80, 360, 140], margin: 0, sizes: [0, 14, 17, 21] },
+  asean: { box: [88, -30, 56, 42], margin: 8, sizes: [0, 20, 25, 30] },
+} as const;
+
+/** Badge size (screen px) per severity level, and which events to draw for this view. */
+function layout(world: boolean, selected: HazardEvent | null) {
+  const v = world ? VIEW.world : VIEW.asean;
+  const [x0, y0, w, h] = v.box;
+  const px = w / 360;
+  const inView = events.filter(
+    (e) =>
+      e.lon > x0 - v.margin && e.lon < x0 + w + v.margin &&
+      -e.lat > y0 - v.margin && -e.lat < y0 + h + v.margin,
+  );
+  let shown = inView;
+  if (world) {
+    // World view is tiny: show only the stronger events, most severe first, and skip any that
+    // would sit on top of one already shown (fewer animated nodes, and every icon stays readable).
+    const rank = (e: HazardEvent) => eventLevel(e) + e.value / thresholds[e.kind][1] / 10;
+    shown = [];
+    for (const e of inView.filter((e) => eventLevel(e) >= 2).sort((a, b) => rank(b) - rank(a))) {
+      const si = v.sizes[eventLevel(e)];
+      const clear = shown.every((o) => {
+        const d = Math.hypot(e.lon - o.lon, e.lat - o.lat) / px;
+        return d >= ((si + v.sizes[eventLevel(o)]) / 2) * 0.9;
+      });
+      if (clear) shown.push(e);
+    }
+  }
+  if (selected && inView.includes(selected) && !shown.includes(selected)) shown = [...shown, selected];
+  // strongest drawn last (on top); the selected one is always on top
+  const ordered = [...shown].sort((a, b) => eventLevel(a) - eventLevel(b));
+  if (selected && ordered.includes(selected)) ordered.push(...ordered.splice(ordered.indexOf(selected), 1));
+  return { px, sizes: v.sizes, list: ordered };
+}
+
+function Glyph({ kind }: { kind: HazardKind }) {
+  if (kind === "quake") return <QuakeIcon />;
+  if (kind === "storm") return <CycloneIcon />;
+  if (kind === "rain") return <RainIcon />;
+  return <SlopeIcon />;
+}
+
+/* One animated marker. Everything that moves is a CSS animation on transform / opacity (see .wm-* and
+   .fx-* in index.css): no timers, no requestAnimationFrame, no SMIL, nothing runs in JavaScript. */
+const Marker = memo(function Marker({
+  e, size, px, rings, index, on, onSelect,
+}: {
+  e: HazardEvent;
+  size: number;
+  px: number;
+  rings: number;
+  index: number;
+  on: boolean;
+  onSelect: (e: HazardEvent) => void;
+}) {
+  const k = (size * px) / 24; // the 24 x 24 badge -> `size` screen px
+  const hit = (Math.max(size / 2, 16) * 24) / size; // >= 32 px tap target
+  const secs = ringSecs[e.kind];
+  return (
+    <g
+      role="button"
+      tabIndex={0}
+      aria-label={`${eventTitle(e)} ${e.place}`}
+      className="cursor-pointer"
+      transform={`translate(${e.lon} ${-e.lat}) scale(${k})`}
+      onClick={() => onSelect(e)}
+      onKeyDown={(ev) => {
+        if (ev.key !== "Enter" && ev.key !== " ") return;
+        ev.preventDefault();
+        onSelect(e);
+      }}
+    >
+      <circle r={hit} fill="transparent" pointerEvents="all" />
+      <g pointerEvents="none">
+        {Array.from({ length: rings }, (_, i) => (
+          <circle
+            key={i}
+            className="wm-ring"
+            r="12"
+            fill="none"
+            stroke={color[e.kind]}
+            strokeWidth="1.6"
+            vectorEffect="non-scaling-stroke"
+            style={{ "--dur": `${secs}s`, "--delay": `${(index % 5) * 0.35 + i * (secs / 2)}s` } as CSSProperties}
+          />
+        ))}
+        <g className="fx-pop" style={{ "--d": `${0.1 + index * 0.05}s` } as CSSProperties}>
+          <Glyph kind={e.kind} />
+        </g>
+        {e.kind === "storm" && (
+          <path
+            className="wm-bolt"
+            d="M9.4-12.4L5.4-6.2h2.8L6-.4l4.6-7H7.8l2-5Z"
+            fill="#ffd43b"
+            stroke="#a8740f"
+            strokeWidth=".5"
+            strokeLinejoin="round"
+            style={{ "--delay": `${(index % 4) * 0.8}s` } as CSSProperties}
+          />
+        )}
+        {on && (
+          <circle r="15.5" fill="none" stroke="var(--text)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        )}
+      </g>
+    </g>
+  );
+});
 
 export function WorldMap({
   world,
@@ -75,10 +227,11 @@ export function WorldMap({
   onSelect: (e: HazardEvent) => void;
   onProvince: (name: string) => void;
 }) {
-  const box = world ? "-180 -80 360 140" : "88 -30 56 42";
-  const px = (world ? 360 : 56) / 360; // 1 พิกเซลบนจอ (โดยประมาณ) ในหน่วยองศา
+  const box = (world ? VIEW.world : VIEW.asean).box.join(" ");
+  const { px, sizes, list } = useMemo(() => layout(world, selected), [world, selected]);
   return (
     <div className="relative min-h-[154px] flex-1 overflow-hidden bg-[var(--soft)]">
+      {/* base map: drawn once, never animated, so it is never repainted */}
       <svg viewBox={box} className="block h-full w-full" aria-label={world ? "แผนที่โลก" : "แผนที่อาเซียน"}>
         <path d={land} fill="var(--surface)" stroke="var(--muted)" strokeWidth="0.6" vectorEffect="non-scaling-stroke" />
         {/* ประเทศไทย: ใช้รูปจังหวัดจริง แตะแล้วเข้าแผนที่จังหวัด */}
@@ -87,35 +240,28 @@ export function WorldMap({
             <path key={p.name} d={p.path} fill="#facc15" className="cursor-pointer" onClick={() => onProvince(p.name)} />
           ))}
         </g>
-        {events.map((e) => {
-          const r = (e.kind === "quake" ? (e.value - 3) * 2.8 : 3 + e.value / 20) * px;
-          const on = selected === e;
-          return (
-            <g
-              key={e.place + e.kind}
-              role="button"
-              tabIndex={0}
-              aria-label={`${eventTitle(e)} ${e.place}`}
-              className="cursor-pointer"
-              onClick={() => onSelect(e)}
-              onKeyDown={(k) => {
-                if (k.key !== "Enter" && k.key !== " ") return;
-                k.preventDefault();
-                onSelect(e);
-              }}
-            >
-              <circle cx={e.lon} cy={-e.lat} r={Math.max(r, 13 * px)} fill="transparent" />
-              <circle
-                cx={e.lon} cy={-e.lat} r={r} fill={color[e.kind]} fillOpacity=".75"
-                stroke={on ? "var(--text)" : "#fff"} strokeWidth={on ? 3 : 1} vectorEffect="non-scaling-stroke"
-              />
-            </g>
-          );
-        })}
       </svg>
-      <div className="pointer-events-none absolute bottom-2 left-2 flex gap-2.5 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[11px]">
-        <span><b style={{ color: color.quake }}>●</b> แผ่นดินไหว</span>
-        <span><b style={{ color: color.storm }}>●</b> พายุ</span>
+      {/* animated markers: their own layer on top (same viewBox), so only this small layer repaints */}
+      <svg viewBox={box} className="wm-fx pointer-events-none absolute inset-0 h-full w-full">
+        {list.map((e, i) => (
+          <Marker
+            key={e.place + e.kind}
+            e={e}
+            size={sizes[eventLevel(e)]}
+            px={px}
+            rings={!world && eventLevel(e) === 3 ? 2 : 1}
+            index={i}
+            on={selected === e}
+            onSelect={onSelect}
+          />
+        ))}
+      </svg>
+      <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap gap-x-2.5 gap-y-0.5 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[11px]">
+        {legend.map(([kind, label]) => (
+          <span key={kind}>
+            <b style={{ color: color[kind] }}>●</b> {label}
+          </span>
+        ))}
         <span>ข้อมูลจำลอง</span>
       </div>
     </div>
