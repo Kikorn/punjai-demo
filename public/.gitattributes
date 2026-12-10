@@ -1,0 +1,4 @@
+# AgentPlat packages this default favicon directly from source without LFS hydration.
+favicon.png -filter -diff -merge -text
+# Keep news illustrations available without Git LFS hydration.
+relief-[0-2].jpg -filter -diff -merge -text
