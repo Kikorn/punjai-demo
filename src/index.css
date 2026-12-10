@@ -2345,3 +2345,40 @@
   75% { opacity: 1; }
   100% { transform: translate(3.6px, 9.5px); opacity: 0; }
 }
+
+/* ---- ปุ่มลบปักหมุด ---- */
+.pin-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #efc2bd;
+  background: #fdf1ef;
+  color: #b8353c;
+  font-size: 11px;
+  font-weight: 800;
+  transition:
+    transform 0.18s ease,
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease;
+}
+.pin-delete:hover {
+  background: #fbe1dd;
+  border-color: #e47764;
+}
+.pin-delete:active {
+  transform: scale(0.96);
+}
+.app.dark .pin-delete {
+  border-color: #6b3a36;
+  background: #3a2321;
+  color: #ff9a8f;
+}
+.app.dark .pin-delete:hover {
+  background: #4a2a27;
+  border-color: #a15c50;
+}

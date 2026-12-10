@@ -158,7 +158,7 @@ export function PersonThrower({
     <>
       <button
         type="button"
-        className="absolute right-[62px] bottom-[10px] grid h-[45px] w-[38px] cursor-grab touch-none place-items-center rounded-xl border border-[var(--line)] bg-[var(--surface)] shadow-md active:cursor-grabbing"
+        className="absolute right-[62px] bottom-[10px] grid h-[45px] w-[45px] cursor-grab touch-none place-items-center rounded-full border border-[#f4bb06] bg-[var(--pale)] shadow-[0_4px_12px_#3e301a38] transition duration-200 hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[0_6px_16px_#3e301a4d] active:scale-95 active:cursor-grabbing"
         aria-label="โยนคนลงแผนที่เพื่อปักหมุด"
         title="ลากแล้วโยนลงแผนที่เพื่อปักหมุด"
         onPointerDown={onPointerDown}
@@ -172,8 +172,26 @@ export function PersonThrower({
           fly({ x: box.width / 2, y: box.height / 2 }, 0, 0);
         }}
       >
-        <span className={figure ? "opacity-20" : ""}>
+        <span className={`block scale-[.72] transition-opacity ${figure ? "opacity-20" : ""}`}>
           <Person />
+        </span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-1 -right-1 grid h-[19px] w-[19px] place-items-center rounded-full border-2 border-[var(--surface)] bg-[#facc15] text-[#292103]"
+        >
+          <svg
+            width="10"
+            height="10"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+            <circle cx="12" cy="10" r="2.5" />
+          </svg>
         </span>
       </button>
       {figure && (

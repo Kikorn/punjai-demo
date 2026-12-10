@@ -95,6 +95,12 @@ const icons: Record<string, ReactNode> = {
   ),
   cross: <path d="M12 5v14M5 12h14" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  trash: (
+    <>
+      <path d="M4 7h16M10 11v6M14 11v6" />
+      <path d="m6 7 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+    </>
+  ),
   mail: (
     <>
       <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -1294,14 +1300,17 @@ function App() {
                             <div className="distance justify-between">
                               <span>จุดช่วยเหลือจำลอง · ประมาณ {route.km} กม.</span>
                               <button
-                                className="font-extrabold text-[var(--accent-ink)] underline"
+                                type="button"
+                                className="pin-delete"
+                                aria-label="ลบปักหมุด"
                                 onClick={() => {
                                   setPins((all) => all.filter((p) => p.id !== navPin.id));
                                   setActivePin(null);
                                   setRouting(false);
                                 }}
                               >
-                                ลบหมุดนี้
+                                <Icon name="trash" size={13} />
+                                ลบปักหมุด
                               </button>
                             </div>
                             {routing && (
