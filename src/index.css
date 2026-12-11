@@ -576,6 +576,26 @@
   font-size: calc(11px * var(--label-scale, 1));
   stroke-width: 3px;
 }
+/* province names: --t (set per label) is the map view width at which the name is fully shown;
+   it fades in over the 20 units of zoom before that. --view-w is written by App.tsx. */
+.map-label.prov-label {
+  animation: none;
+  opacity: clamp(0, calc((var(--t, 0) + 20 - var(--view-w, 700)) / 20), 1);
+}
+/* region names (ภาค): visible on the national view, fade out as province names take over */
+.region-label {
+  pointer-events: none;
+  text-anchor: middle;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  fill: #5d5441;
+  paint-order: stroke;
+  stroke: #fff7e8;
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  opacity: calc(clamp(0, (var(--view-w, 700) - 372) / 30, 1) * 0.9);
+}
 .route-line {
   pointer-events: none;
   fill: none;

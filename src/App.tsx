@@ -13,6 +13,7 @@ import {
 } from "react";
 import provinces from "./provinces.json";
 import { FxAreas, FxIcons, provinceInfo, zoomTier } from "./DisasterFX";
+import { ProvinceLabels, RegionLabels } from "./MapLabels";
 import { PersonThrower, PinMarkers, type Pin } from "./PersonPin";
 import { RescueLayer, rescueRoute } from "./RescueRoute";
 import { WorldMap, eventDisaster, eventLevel, eventTitle, type HazardEvent } from "./WorldMap";
@@ -498,6 +499,7 @@ function App() {
     const h = c.w / a;
     svg.setAttribute("viewBox", `${c.cx - c.w / 2} ${c.cy - h / 2} ${c.w} ${h}`);
     svg.style.setProperty("--label-scale", String(Math.min(1, Math.max(0.3, c.w / 352))));
+    svg.style.setProperty("--view-w", String(c.w)); // drives when region / province names fade in
     svg.style.setProperty("--fx-u", `${c.w / 400}px`);
     svg.style.setProperty("--fx-s", String(c.w / 520));
   }
@@ -1188,17 +1190,16 @@ function App() {
                           <path d="M13 167Q63 147 92 156T122 197Q144 219 147 259L166 319M173 26Q191 65 177 109T161 159M218 317Q226 283 224 257T245 214Q262 175 254 128T266 59" />
                         </g>
                         <FxIcons key={`i${disaster}`} disaster={disaster} risks={risks} tier={tier} />
+                        <RegionLabels />
+                        {zoomed && <ProvinceLabels active={province} />}
                         {zoomed &&
-                          labels.map(([n, x, y]) => (
-                            <text
-                              className={n === province ? "map-label map-active" : "map-label"}
-                              x={x}
-                              y={y}
-                              key={n}
-                            >
-                              {n}
-                            </text>
-                          ))}
+                          labels
+                            .filter(([n]) => n === "เมียนมา")
+                            .map(([n, x, y]) => (
+                              <text className="map-label" x={x} y={y} key={n}>
+                                {n}
+                              </text>
+                            ))}
                         {zoomed && (
                           <g className="map-markers" onClick={(e) => e.stopPropagation()}>
                             <circle cx="113" cy="192" r="14" fill="#3d86fc" opacity=".2" />
