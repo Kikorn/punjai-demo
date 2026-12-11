@@ -241,7 +241,7 @@ export const FxAreas = memo(function FxAreas({
     [risks],
   );
   const all = useMemo(
-    () => provinceInfo.filter((p) => risks[p.i] === 3).map((p) => p.path).join(""), // particles only on darkest-red (sev 3)
+    () => provinceInfo.filter((p) => risks[p.i] >= 2).map((p) => p.path).join(""), // particles only on the two darkest reds (sev 2-3)
     [risks],
   );
   const flashTiming = [
@@ -486,7 +486,7 @@ export const FxIcons = memo(function FxIcons({
   /** zoom tier from zoomTier(); badge *size* is driven by the --fx-s CSS variable on the <svg> */
   tier: number;
 }) {
-  const minSev = 3; // icons only on darkest-red provinces
+  const minSev = 2; // icons only on the two darkest-red levels
   void tier;
   const items = useMemo(
     () => provinceInfo.filter((p) => risks[p.i] >= minSev),
