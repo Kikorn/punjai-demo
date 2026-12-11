@@ -2442,3 +2442,42 @@
   transition: opacity 0.2s ease, visibility 0s 0.2s;
 }
 .wg-marker[data-hide] * { animation-play-state: paused; }
+
+/* ชื่อประเทศบนลูกโลก: ตำแหน่ง/การซ่อนถูกกำหนดจาก globeScene.ts (style.transform และ attribute data-hide)
+   ลูกโลกเป็นสีขาว-เหลืองทั้งโหมดสว่างและมืด จึงใช้ตัวอักษรน้ำตาลเข้มพร้อมขอบอ่อนตายตัว ไม่ผูกกับธีม */
+.wg-labels {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.wg-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: 0;
+  color: #4a3500;
+  text-shadow:
+    0 0 2px #fffbe0,
+    0 0 3px #fffbe0,
+    1px 0 0 #fffbe0,
+    -1px 0 0 #fffbe0,
+    0 1px 0 #fffbe0,
+    0 -1px 0 #fffbe0;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
+  transition: opacity 0.2s ease;
+}
+.wg-label-th {
+  font-weight: 800;
+  color: #2e2100;
+}
+.wg-label[data-hide] {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0s 0.2s;
+}

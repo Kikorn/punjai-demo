@@ -1,13 +1,15 @@
 import { feature } from "topojson-client";
-import { geoBounds, geoCentroid, geoContains, geoDistance, geoEquirectangular, geoPath, type ExtendedFeature, type GeoGeometryObjects } from "d3-geo";
+import { geoArea, geoBounds, geoCentroid, geoContains, geoDistance, geoEquirectangular, geoPath, type ExtendedFeature, type GeoGeometryObjects } from "d3-geo";
 import worldTopo from "world-atlas/countries-110m.json";
+import { COUNTRY_NAME_BY_EN, COUNTRY_NAME_BY_ID } from "./countryNames";
 import { continentById, type ContinentId } from "./WorldMap";
 
 /* ข้อมูลเส้นขอบโลกจริง (Natural Earth 1:110m ผ่านแพ็กเกจ world-atlas) ฝังเข้า bundle ตอน build
    ไม่มีการ fetch ตอนรันจริง ไฟล์นี้อยู่ใน chunk ของลูกโลก ไม่ถูกโหลดในแท็บประเทศไทย
 
    หน้าที่: (1) จัดประเทศเป็น 7 ทวีป (2) วาดทวีปลง canvas แบบ equirectangular เป็น texture
-   (3) หาว่าพิกัด lon/lat ตกในทวีปไหน ด้วย point-in-polygon (geoContains) */
+   (3) หาว่าพิกัด lon/lat ตกในทวีปไหน ด้วย point-in-polygon (geoContains)
+   (4) ทำรายการป้ายชื่อประเทศ (ชื่อไทย ตำแหน่งวางป้าย ขนาด) ให้ globeScene.ts วางบนลูกโลก */
 
 type Topo = Parameters<typeof feature>[0];
 type Country = ExtendedFeature<GeoGeometryObjects, { name?: string }>;
@@ -127,6 +129,84 @@ for (const country of countries) {
   }
 }
 const thailand = parts.find((p) => p.id === THAILAND);
+
+/* ---------- ป้ายชื่อประเทศ ---------- */
+
+export type CountryLabel = {
+  /** ชื่อภาษาไทย */
+  name: string;
+  /** จุดวางป้าย (องศา) */
+  lon: number;
+  lat: number;
+  /** เส้นผ่านศูนย์กลางเชิงมุมโดยประมาณ (เรเดียน) ของแผ่นดินส่วนใหญ่ของประเทศ ใช้ตัดสินว่าประเทศใหญ่พอจะโชว์ป้ายที่ระดับซูมนั้นไหม */
+  span: number;
+  continent: ContinentId;
+  thailand: boolean;
+};
+
+/* จุดวางป้ายที่กำหนดเอง (องศา [lon, lat], คีย์เป็นชื่อไทยเพราะบางเวอร์ชันของข้อมูลไม่มีรหัสประเทศ)
+   ปกติใช้จุดกึ่งกลางของแผ่นดินผืนที่ใหญ่ที่สุด แต่ประเทศเหล่านี้จะได้จุดที่ไม่ตรงแผ่นดินหรือไปอยู่บนเกาะรอง */
+const LABEL_AT: Record<string, [number, number]> = {
+  รัสเซีย: [97, 62],
+  แคนาดา: [-101, 58.5],
+  สหรัฐอเมริกา: [-98, 39.5],
+  อินโดนีเซีย: [113.5, -1.5], // กาลิมันตัน (ผืนใหญ่ที่อยู่ตรงกลางหมู่เกาะ)
+  มาเลเซีย: [102.4, 3.9], // คาบสมุทรมลายู
+  นอร์เวย์: [9.3, 62],
+  ฝรั่งเศส: [2.5, 46.6], // ไม่เอาเฟรนช์เกียนา
+  แอนตาร์กติกา: [0, -79],
+};
+
+const polygonOf = (coordinates: number[][][]) => ({ type: "Polygon" as const, coordinates });
+
+/** รูปหลายเหลี่ยมของประเทศ แยกเป็นผืนต่อผืน (หมู่เกาะ/ดินแดนนอกประเทศเป็นผืนแยก) */
+function polygonsOf(country: Country): number[][][][] {
+  const g = country.geometry;
+  if (!g) return [];
+  if (g.type === "Polygon") return [g.coordinates];
+  if (g.type === "MultiPolygon") return g.coordinates;
+  return [];
+}
+
+function buildLabels(): CountryLabel[] {
+  const out: CountryLabel[] = [];
+  for (const country of countries) {
+    const id = country.id == null ? "" : String(country.id).padStart(3, "0");
+    const en = country.properties?.name ?? "";
+    const name = COUNTRY_NAME_BY_ID[id] ?? COUNTRY_NAME_BY_EN[en];
+    if (!name) continue; // ไม่มีชื่อไทยก็ไม่ติดป้าย (ดีกว่าโชว์ชื่ออังกฤษปนกัน)
+
+    // ผืนที่ใหญ่ที่สุด: ใช้ทั้งวัดขนาดและหาจุดกลาง (ไม่ให้ป้ายไปตกบนเกาะรอง เช่น เฟรนช์เกียนา)
+    let main: number[][][] | null = null;
+    let mainArea = 0;
+    for (const poly of polygonsOf(country)) {
+      let a = geoArea(polygonOf(poly));
+      if (a > 2 * Math.PI) a = 4 * Math.PI - a; // กันรูปที่พันทิศกลับด้าน (ตีความเป็นส่วนที่เหลือของทรงกลม)
+      if (a > mainArea) {
+        main = poly;
+        mainArea = a;
+      }
+    }
+    if (!main) continue;
+
+    const [lon, lat] = LABEL_AT[name] ?? geoCentroid(polygonOf(main));
+    const part = parts.find(
+      (p) => p.country === country && (!p.clip || (lon >= p.clip.lon[0] && lon < p.clip.lon[1]) === p.clip.inside),
+    );
+    out.push({
+      name,
+      lon,
+      lat,
+      span: 2 * Math.sqrt(mainArea / Math.PI),
+      continent: part ? part.continent : continentOf(country, id),
+      thailand: id === THAILAND,
+    });
+  }
+  // ประเทศไทยก่อน แล้วเรียงจากใหญ่ไปเล็ก: ใช้เป็นลำดับความสำคัญเมื่อป้ายซ้อนกัน
+  return out.sort((a, b) => Number(b.thailand) - Number(a.thailand) || b.span - a.span);
+}
+
+export const countryLabels: CountryLabel[] = buildLabels();
 
 /* ---------- หาทวีปจากพิกัด ---------- */
 

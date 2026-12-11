@@ -19,13 +19,15 @@ import {
 } from "three";
 import { provinceAt } from "./DisasterFX";
 import { continentById, eventLevel, eventRank, events, toProvinceMap, type ContinentId, type HazardEvent } from "./WorldMap";
-import { buildBase, hitTest, paintHighlight } from "./worldGeo";
+import { buildBase, countryLabels, hitTest, paintHighlight } from "./worldGeo";
 
 /* ลูกโลก 3 มิติ: ฉาก three.js + การลาก/ซูม/กด + ตำแหน่งจุดเหตุการณ์
    - render ตามต้องการ: วนเฟรมเฉพาะตอนมีอะไรเคลื่อนไหว (ลาก แรงเฉื่อย ease หมุนเอง) แล้วหยุดเอง
    - หยุดเมื่อแท็บถูกซ่อน หรือลูกโลกไม่อยู่ในจอ
    - จุดเหตุการณ์เป็น DOM (ปุ่ม + SVG) ที่ถูกย้ายตำแหน่งในเฟรมเดียวกับลูกโลก ไม่มี timer แยก
-     ส่วนวงคลื่น/ฟ้าแลบเป็น CSS animation ล้วน */
+     ส่วนวงคลื่น/ฟ้าแลบเป็น CSS animation ล้วน
+   - ชื่อประเทศเป็น DOM (span) แบบเดียวกัน: ซูมออกโชว์เฉพาะประเทศใหญ่ ซูมเข้าโชว์เพิ่ม
+     ป้ายไม่ซ้อนกันเอง และไม่ทับจุดเหตุการณ์ */
 
 const D2R = Math.PI / 180;
 const FOV = 36; // องศา (แนวตั้ง)
@@ -41,6 +43,30 @@ const START = { lon: 100.5 * D2R, lat: 13.5 * D2R }; // เริ่มที่
 
 /** ขนาดไอคอนจุดเหตุการณ์ (px) ตามระดับ 0-3 */
 export const MARKER_PX = [0, 20, 24, 28];
+
+/* ชื่อประเทศ: ประเทศต้องกว้างบนจออย่างน้อย LABEL_FIT เท่าของความกว้างป้ายจึงจะโชว์ป้าย
+   (ซูมเข้า = ประเทศกว้างขึ้น = โชว์ป้ายเพิ่ม) ทวีปที่เลือกอยู่ผ่อนเกณฑ์ให้เห็นชื่อมากขึ้น */
+const LABEL_FIT = 0.7;
+const LABEL_FIT_SELECTED = 0.4;
+const LABEL_GAP = 3; // px ระหว่างป้ายกับป้าย / ป้ายกับจุดเหตุการณ์
+
+const labelFont = (span: number, thailand: boolean) => (thailand ? 12.5 : span >= 0.5 ? 13 : span >= 0.22 ? 11.5 : 10.5);
+// นับเฉพาะตัวอักษรที่กินที่ (สระบน/ล่างและวรรณยุกต์ไม่นับ) ประมาณจากจำนวนตัวอักษรแทนการวัดจาก DOM
+// จึงไม่ต้องรอฟอนต์โหลดและไม่ทำให้เบราว์เซอร์ต้องคำนวณเลย์เอาต์
+const THAI_MARKS = /[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g;
+const labelWidth = (name: string, fontPx: number) => name.replace(THAI_MARKS, "").length * fontPx * 0.6 + 4;
+
+/** ป้าย "ไทย" มีจุดเหตุการณ์หลายจุดอยู่บนประเทศ จึงลองขยับป้ายไปรอบ ๆ ถ้าตรงกลางถูกจุดเหตุการณ์ทับ (px) */
+const CENTERED: [number, number][] = [[0, 0]];
+const THAILAND_NUDGES = (w: number): [number, number][] => [
+  [0, 0],
+  [0, 20],
+  [0, -20],
+  [w / 2 + 16, 0],
+  [-(w / 2 + 16), 0],
+  [0, 34],
+  [0, -34],
+];
 
 export type GlobeCallbacks = {
   onProvince: (name: string) => void;
@@ -82,7 +108,7 @@ export function createGlobe(
   canvas.setAttribute("role", "img");
   canvas.setAttribute(
     "aria-label",
-    "ลูกโลก 3 มิติ ลากเพื่อหมุน บีบนิ้วหรือเลื่อนล้อเมาส์เพื่อซูม แตะทวีปเพื่อดูรายละเอียด หรือเลือกทวีปจากปุ่มด้านบน",
+    "ลูกโลก 3 มิติแสดงชื่อประเทศ ลากเพื่อหมุน บีบนิ้วหรือเลื่อนล้อเมาส์เพื่อซูม แตะทวีปเพื่อดูรายละเอียด หรือเลือกทวีปจากปุ่มด้านบน",
   );
   host.appendChild(canvas);
 
@@ -274,12 +300,124 @@ export function createGlobe(
     }
   }
 
+  /* ----- ชื่อประเทศ ----- */
+  const labelLayer = document.createElement("div");
+  labelLayer.className = "wg-labels";
+  labelLayer.setAttribute("aria-hidden", "true"); // ข้อมูลเดียวกันอยู่ในปุ่มเลือกทวีป/แผ่นรายละเอียดแล้ว
+  host.appendChild(labelLayer);
+  const labels = countryLabels.map((c) => {
+    const fontPx = labelFont(c.span, c.thailand);
+    const el = document.createElement("span");
+    el.className = c.thailand ? "wg-label wg-label-th" : "wg-label";
+    el.setAttribute("data-hide", "");
+    el.style.fontSize = `${fontPx}px`;
+    el.textContent = c.name;
+    labelLayer.appendChild(el);
+    return {
+      el,
+      dir: dirOf(c.lon * D2R, c.lat * D2R),
+      span: c.span,
+      w: labelWidth(c.name, fontPx),
+      h: fontPx * 1.4,
+      continent: c.continent,
+      thailand: c.thailand,
+    };
+  });
+  const nl = labels.length;
+  const lx = new Float32Array(nl);
+  const ly = new Float32Array(nl);
+  const lastLX = new Float32Array(nl).fill(-99999);
+  const lastLY = new Float32Array(nl).fill(-99999);
+  const lshown = new Uint8Array(nl);
+  const lhidden = new Uint8Array(nl).fill(1);
+  // สิ่งที่ป้ายใหม่ห้ามทับ: จุดเหตุการณ์ที่โชว์อยู่ + ป้ายที่วางไปแล้ว (จุดกลางและครึ่งกว้าง/ครึ่งสูง)
+  const ox = new Float32Array(n + nl);
+  const oy = new Float32Array(n + nl);
+  const ohw = new Float32Array(n + nl);
+  const ohh = new Float32Array(n + nl);
+
+  /** ต้องเรียกหลัง updateMarkers() เพราะใช้ตำแหน่ง/สถานะโชว์ของจุดเหตุการณ์ (sx, sy, shown) */
+  function updateLabels() {
+    const zMin = 1 / view.dist + 0.1; // ใกล้ขอบลูกโลก (ซีกหลังและขอบเฉียง) ไม่โชว์
+    const pxPerRad = 1 / rotPerPx();
+    lshown.fill(0);
+    let kc = 0;
+    for (let i = 0; i < n; i++) {
+      if (!shown[i]) continue;
+      const half = MARKER_PX[eventLevel(events[i])] / 2 + LABEL_GAP;
+      ox[kc] = sx[i];
+      oy[kc] = sy[i];
+      ohw[kc] = half;
+      ohh[kc] = half;
+      kc++;
+    }
+    // เลือกทวีปอยู่: จัดป้ายของทวีปนั้นก่อน ป้ายของทวีปอื่นจะได้ไม่มาแย่งที่
+    for (let pass = 0; pass < (selectedC ? 2 : 1); pass++) {
+      for (let i = 0; i < nl; i++) {
+        const L = labels[i];
+        const inSelected = selectedC !== null && L.continent === selectedC;
+        if (selectedC && inSelected !== (pass === 0)) continue;
+        tmp.copy(L.dir).applyQuaternion(globe.quaternion);
+        const z = tmp.z;
+        if (z <= zMin) continue;
+        // ประเทศไทยโชว์เสมอ (ตราบที่หันเข้าหากล้อง) ประเทศอื่นต้องใหญ่พอบนจอ
+        const fit = inSelected ? LABEL_FIT_SELECTED : LABEL_FIT;
+        if (!L.thailand && L.span * pxPerRad * Math.max(z, 0.4) < L.w * fit) continue;
+        tmp.multiplyScalar(1.002).project(camera);
+        const cx = (tmp.x * 0.5 + 0.5) * width;
+        const cy = (-tmp.y * 0.5 + 0.5) * height;
+        const hw = L.w / 2 + LABEL_GAP;
+        const hh = L.h / 2 + 1;
+        for (const [dx, dy] of L.thailand ? THAILAND_NUDGES(L.w) : CENTERED) {
+          const x = Math.round(cx + dx);
+          const y = Math.round(cy + dy);
+          if (x - L.w / 2 < 0 || x + L.w / 2 > width || y - L.h / 2 < 0 || y + L.h / 2 > height) continue; // ไม่โชว์ป้ายที่ขอบจอตัดครึ่ง
+          let free = true;
+          for (let k = 0; k < kc; k++) {
+            if (Math.abs(x - ox[k]) < hw + ohw[k] && Math.abs(y - oy[k]) < hh + ohh[k]) {
+              free = false;
+              break;
+            }
+          }
+          if (!free) continue;
+          ox[kc] = x;
+          oy[kc] = y;
+          ohw[kc] = hw;
+          ohh[kc] = hh;
+          kc++;
+          lx[i] = x;
+          ly[i] = y;
+          lshown[i] = 1;
+          break;
+        }
+      }
+    }
+    for (let i = 0; i < nl; i++) {
+      const el = labels[i].el;
+      if (lshown[i]) {
+        if (lx[i] !== lastLX[i] || ly[i] !== lastLY[i]) {
+          el.style.transform = `translate3d(${lx[i]}px, ${ly[i]}px, 0) translate(-50%, -50%)`;
+          lastLX[i] = lx[i];
+          lastLY[i] = ly[i];
+        }
+        if (lhidden[i]) {
+          el.removeAttribute("data-hide");
+          lhidden[i] = 0;
+        }
+      } else if (!lhidden[i]) {
+        el.setAttribute("data-hide", "");
+        lhidden[i] = 1;
+      }
+    }
+  }
+
   /* ----- วาดเฟรม ----- */
   function draw() {
     camera.position.z = view.dist;
     globe.rotation.set(view.lat, -Math.PI / 2 - view.lon, 0);
     renderer.render(scene, camera);
     updateMarkers();
+    updateLabels();
   }
 
   /* ----- ลูปแบบ on demand (ฟังก์ชัน tick อยู่ด้านล่าง) ----- */
@@ -622,6 +760,7 @@ export function createGlobe(
       texture.dispose();
       renderer.dispose();
       renderer.forceContextLoss(); // คืน WebGL context ทันที (เบราว์เซอร์จำกัดจำนวน context)
+      labelLayer.remove();
       baseCanvas.width = baseCanvas.height = 0;
       liveCanvas.width = liveCanvas.height = 0;
       canvas.remove();
