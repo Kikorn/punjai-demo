@@ -576,26 +576,6 @@
   font-size: calc(11px * var(--label-scale, 1));
   stroke-width: 3px;
 }
-/* province names: --t (set per label) is the map view width at which the name is fully shown;
-   it fades in over the 20 units of zoom before that. --view-w is written by App.tsx. */
-.map-label.prov-label {
-  animation: none;
-  opacity: clamp(0, calc((var(--t, 0) + 20 - var(--view-w, 700)) / 20), 1);
-}
-/* region names (ภาค): visible on the national view, fade out as province names take over */
-.region-label {
-  pointer-events: none;
-  text-anchor: middle;
-  font-size: 24px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  fill: #5d5441;
-  paint-order: stroke;
-  stroke: #fff7e8;
-  stroke-width: 5px;
-  stroke-linejoin: round;
-  opacity: calc(clamp(0, (var(--view-w, 700) - 372) / 30, 1) * 0.9);
-}
 .route-line {
   pointer-events: none;
   fill: none;
@@ -2366,9 +2346,9 @@
   100% { transform: translate(3.6px, 9.5px); opacity: 0; }
 }
 
-/* ---- แผนที่เอเชีย / โลก: จุดเหตุการณ์แบบเคลื่อนไหว ----
-   ออกแบบให้เบาเครื่อง: เลเยอร์จุดแยกจากแผนที่ฐาน (แผนที่ไม่ถูกวาดซ้ำ), ใช้เฉพาะ transform + opacity,
-   ไม่มี JavaScript ทำงานทุกเฟรม, และ prefers-reduced-motion ปิดให้อัตโนมัติ */
+/* ---- ลูกโลก 3 มิติ (แท็บทั่วโลก): จุดเหตุการณ์แบบเคลื่อนไหว ----
+   ออกแบบให้เบาเครื่อง: วงคลื่น/ฟ้าแลบใช้เฉพาะ transform + opacity ผ่าน CSS animation,
+   ไม่มี timer หรือ requestAnimationFrame แยกสำหรับ marker และ prefers-reduced-motion ปิดให้อัตโนมัติ */
 .wm-fx { will-change: transform; }
 .wm-ring {
   opacity: 0;
@@ -2425,3 +2405,40 @@
   background: #4a2a27;
   border-color: #a15c50;
 }
+
+/* ---- ลูกโลก 3 มิติ: canvas และจุดเหตุการณ์ (ตำแหน่งถูกตั้งจาก globeScene.ts) ---- */
+.wg-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wg-canvas[data-over] { cursor: pointer; }
+.wg-canvas:active { cursor: grabbing; }
+.wg-marker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  padding: 0;
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: opacity 0.2s ease;
+}
+.wg-marker:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+/* ซีกหลังลูกโลก / ถูกซ่อนด้วยกติกาการซ้อนทับ: จางหาย กดไม่ได้ และหยุด animation */
+.wg-marker[data-hide] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0s 0.2s;
+}
+.wg-marker[data-hide] * { animation-play-state: paused; }

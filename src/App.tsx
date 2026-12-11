@@ -13,10 +13,19 @@ import {
 } from "react";
 import provinces from "./provinces.json";
 import { FxAreas, FxIcons, provinceInfo, zoomTier } from "./DisasterFX";
-import { ProvinceLabels, RegionLabels } from "./MapLabels";
 import { PersonThrower, PinMarkers, type Pin } from "./PersonPin";
 import { RescueLayer, rescueRoute } from "./RescueRoute";
-import { WorldMap, eventDisaster, eventLevel, eventTitle, type HazardEvent } from "./WorldMap";
+import {
+  WorldMap,
+  color as hazardColor,
+  continentById,
+  eventDisaster,
+  eventLevel,
+  events as worldEvents,
+  eventTitle,
+  type ContinentId,
+  type HazardEvent,
+} from "./WorldMap";
 
 const icons: Record<string, ReactNode> = {
   map: (
@@ -419,8 +428,10 @@ function App() {
   const [disaster, setDisaster] = useState(0);
   const [province, setProvince] = useState("เชียงใหม่");
   const [sheet, setSheet] = useState(false);
-  const [scope, setScope] = useState(0); // 0 ประเทศไทย, 1 เอเชีย, 2 ทั่วโลก
+  const [scope, setScope] = useState(0); // 0 ประเทศไทย, 1 ทั่วโลก (ลูกโลก 3 มิติ)
   const [event, setEvent] = useState<HazardEvent | null>(null);
+  const [continent, setContinent] = useState<ContinentId | null>(null);
+  const [focusTick, setFocusTick] = useState(0); // เพิ่มทุกครั้งที่กดเลือกทวีป เพื่อให้กดทวีปเดิมซ้ำแล้วลูกโลกหมุนกลับมาหา
   const [pins, setPins] = useState<Pin[]>([]);
   const [activePin, setActivePin] = useState<number | null>(null);
   const pinIdRef = useRef(0);
@@ -499,7 +510,6 @@ function App() {
     const h = c.w / a;
     svg.setAttribute("viewBox", `${c.cx - c.w / 2} ${c.cy - h / 2} ${c.w} ${h}`);
     svg.style.setProperty("--label-scale", String(Math.min(1, Math.max(0.3, c.w / 352))));
-    svg.style.setProperty("--view-w", String(c.w)); // drives when region / province names fade in
     svg.style.setProperty("--fx-u", `${c.w / 400}px`);
     svg.style.setProperty("--fx-s", String(c.w / 520));
   }
@@ -798,10 +808,11 @@ function App() {
     flyTo({ cx: x, cy: y, w: Math.min(currentView().w, 224) });
     setRouting(false);
   }
-  // จากแผนที่ภูมิภาค/โลก เข้าแผนที่จังหวัด โดยเริ่มจากภาพทั้งประเทศแล้วซูมเข้า
+  // จากลูกโลก เข้าแผนที่จังหวัด โดยเริ่มจากภาพทั้งประเทศแล้วซูมเข้า
   function enterProvince(name: string, from: HazardEvent | null = null) {
     setScope(0);
     setEvent(from);
+    setContinent(null);
     if (from) setDisaster(eventDisaster(from));
     commitView(null, true);
     pickProvince(name);
@@ -1081,8 +1092,8 @@ function App() {
                         <i />
                       </button>,
                     )}
-                    <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-2 grid flex-none grid-cols-3 gap-1 rounded-xl bg-[var(--soft)] p-1">
-                      {["ประเทศไทย", "เอเชีย", "ทั่วโลก"].map((label, i) => (
+                    <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-2 grid flex-none grid-cols-2 gap-1 rounded-xl bg-[var(--soft)] p-1">
+                      {["ประเทศไทย", "ทั่วโลก"].map((label, i) => (
                         <button
                           key={label}
                           type="button"
@@ -1091,6 +1102,7 @@ function App() {
                           onClick={() => {
                             setScope(i);
                             setEvent(null);
+                            setContinent(null);
                             setRouting(false);
                           }}
                         >
@@ -1190,16 +1202,17 @@ function App() {
                           <path d="M13 167Q63 147 92 156T122 197Q144 219 147 259L166 319M173 26Q191 65 177 109T161 159M218 317Q226 283 224 257T245 214Q262 175 254 128T266 59" />
                         </g>
                         <FxIcons key={`i${disaster}`} disaster={disaster} risks={risks} tier={tier} />
-                        <RegionLabels />
-                        {zoomed && <ProvinceLabels active={province} />}
                         {zoomed &&
-                          labels
-                            .filter(([n]) => n === "เมียนมา")
-                            .map(([n, x, y]) => (
-                              <text className="map-label" x={x} y={y} key={n}>
-                                {n}
-                              </text>
-                            ))}
+                          labels.map(([n, x, y]) => (
+                            <text
+                              className={n === province ? "map-label map-active" : "map-label"}
+                              x={x}
+                              y={y}
+                              key={n}
+                            >
+                              {n}
+                            </text>
+                          ))}
                         {zoomed && (
                           <g className="map-markers" onClick={(e) => e.stopPropagation()}>
                             <circle cx="113" cy="192" r="14" fill="#3d86fc" opacity=".2" />
@@ -1298,10 +1311,18 @@ function App() {
                     </div>
                     {scope > 0 && (
                       <WorldMap
-                        world={scope === 2}
                         selected={event}
+                        continent={continent}
+                        focusTick={focusTick}
+                        dark={dark}
                         onSelect={(e) => (e.province ? enterProvince(e.province, e) : setEvent(e))}
                         onProvince={enterProvince}
+                        onContinent={(id) => {
+                          // เลือกทวีป: เปิดรายละเอียดทวีป / กดมหาสมุทรหรือพื้นที่ว่าง (null): ยกเลิกการเลือกทั้งหมด
+                          setContinent(id);
+                          setEvent(null);
+                          setFocusTick((t) => t + 1);
+                        }}
                       />
                     )}
                     {scope > 0 && event && (
@@ -1323,6 +1344,60 @@ function App() {
                           </span>
                         </div>
                         <p>{eventTitle(event)} ติดตามประกาศจากหน่วยงานในพื้นที่</p>
+                      </section>
+                    )}
+                    {scope > 0 && !event && continent && (
+                      <section className="sheet rescue-sheet" aria-label={`รายละเอียด${continentById[continent].name}`}>
+                        <span className="grab" />
+                        <div className="sheet-top">
+                          <div className="sheet-kicker">
+                            <span /> สถานการณ์ในทวีป · ข้อมูลจำลอง
+                          </div>
+                          <button className="plain sheet-close" aria-label="ปิดรายละเอียดทวีป" onClick={() => setContinent(null)}>
+                            <Icon name="close" size={15} />
+                          </button>
+                        </div>
+                        {(() => {
+                          const list = worldEvents
+                            .filter((e) => e.continent === continent)
+                            .sort((a, b) => eventLevel(b) - eventLevel(a));
+                          const top = list.length ? eventLevel(list[0]) : 0;
+                          return (
+                            <>
+                              <div className="province-title">
+                                <h3>{continentById[continent].name}</h3>
+                                <span className={`risk risk-${top}`}>
+                                  <span />
+                                  {list.length ? `${list.length} เหตุการณ์ · ${riskLabels[top]}` : "ไม่มีเหตุการณ์"}
+                                </span>
+                              </div>
+                              {list.length === 0 ? (
+                                <p>ยังไม่มีเหตุการณ์ภัยพิบัติในข้อมูลจำลองของทวีปนี้ ติดตามประกาศจากหน่วยงานในพื้นที่</p>
+                              ) : (
+                                <ul className="mt-1.5 max-h-[104px] space-y-1 overflow-y-auto">
+                                  {list.map((e) => (
+                                    <li key={e.kind + e.place}>
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg bg-[var(--soft)] px-2.5 py-1.5 text-left text-[11.5px]"
+                                        onClick={() => (e.province ? enterProvince(e.province, e) : setEvent(e))}
+                                      >
+                                        <b style={{ color: hazardColor[e.kind] }}>●</b>
+                                        <span className="min-w-0 flex-1 truncate">
+                                          <b>{e.place}</b> · {eventTitle(e)}
+                                        </span>
+                                        <span className={`risk risk-${eventLevel(e)}`}>
+                                          <span />
+                                          {riskLabels[eventLevel(e)]}
+                                        </span>
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </>
+                          );
+                        })()}
                       </section>
                     )}
                     {scope === 0 && sheet && (
