@@ -419,7 +419,7 @@ function App() {
   const [disaster, setDisaster] = useState(0);
   const [province, setProvince] = useState("เชียงใหม่");
   const [sheet, setSheet] = useState(false);
-  const [scope, setScope] = useState(0); // 0 ประเทศไทย, 1 อาเซียน, 2 ทั่วโลก
+  const [scope, setScope] = useState(0); // 0 ประเทศไทย, 1 เอเชีย, 2 ทั่วโลก
   const [event, setEvent] = useState<HazardEvent | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
   const [activePin, setActivePin] = useState<number | null>(null);
@@ -1082,7 +1082,7 @@ function App() {
                       </button>,
                     )}
                     <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-2 grid flex-none grid-cols-3 gap-1 rounded-xl bg-[var(--soft)] p-1">
-                      {["ประเทศไทย", "อาเซียน", "ทั่วโลก"].map((label, i) => (
+                      {["ประเทศไทย", "เอเชีย", "ทั่วโลก"].map((label, i) => (
                         <button
                           key={label}
                           type="button"
