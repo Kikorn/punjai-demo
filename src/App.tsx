@@ -13,6 +13,7 @@ import {
 } from "react";
 import provinces from "./provinces.json";
 import { FxAreas, FxIcons, provinceInfo, zoomTier } from "./DisasterFX";
+import { MapLabels, regionOf } from "./MapLabels";
 import { PersonThrower, PinMarkers, type Pin } from "./PersonPin";
 import { RescueLayer, rescueRoute } from "./RescueRoute";
 import {
@@ -350,6 +351,8 @@ function CountUp({ value }: { value: number }) {
 }
 
 type MapView = { cx: number; cy: number; w: number };
+/** quarter-doublings of zoom: map labels are laid out again each time this changes */
+const labelStep = (w: number, national: number) => Math.floor(Math.log2(national / w) * 4);
 const mapMinWidth = 60;
 const mapWorld = { x0: -40, x1: 635, y0: -10, y1: 1110 };
 const nationalCenter = { cx: 297.5, cy: 563 };
@@ -439,6 +442,8 @@ function App() {
   const [aspect, setAspect] = useState(0.6);
   const viewRef = useRef<MapView | null>(null);
   const aspectRef = useRef(0.6);
+  const boxWidthRef = useRef(380);
+  const [boxWidth, setBoxWidth] = useState(380);
   const animRef = useRef(0);
   const pointersRef = useRef(new Map<number, { x: number; y: number }>());
   const gestureRef = useRef<{
@@ -510,13 +515,14 @@ function App() {
     const h = c.w / a;
     svg.setAttribute("viewBox", `${c.cx - c.w / 2} ${c.cy - h / 2} ${c.w} ${h}`);
     svg.style.setProperty("--label-scale", String(Math.min(1, Math.max(0.3, c.w / 352))));
+    svg.style.setProperty("--map-px", String(c.w / boxWidthRef.current));
     svg.style.setProperty("--fx-u", `${c.w / 400}px`);
     svg.style.setProperty("--fx-s", String(c.w / 520));
   }
   function viewSignature(v: MapView | null) {
     const nat = nationalWidth(aspectRef.current);
     const w = v ? v.w : nat;
-    return `${v !== null}|${v !== null && w < nat * 0.85}|${w > mapMinWidth + 0.5}|${zoomTier(w)}`;
+    return `${v !== null}|${v !== null && w < nat * 0.85}|${w > mapMinWidth + 0.5}|${zoomTier(w)}|${labelStep(w, nat)}`;
   }
   function commitView(next: MapView | null, immediate = false) {
     const a = aspectRef.current;
@@ -619,6 +625,8 @@ function App() {
       mapRectRef.current = r;
       if (r.width < 1 || r.height < 1) return;
       aspectRef.current = r.width / r.height;
+      boxWidthRef.current = r.width;
+      setBoxWidth(r.width);
       setAspect(aspectRef.current);
       commitView(viewRef.current, true);
     };
@@ -1202,17 +1210,18 @@ function App() {
                           <path d="M13 167Q63 147 92 156T122 197Q144 219 147 259L166 319M173 26Q191 65 177 109T161 159M218 317Q226 283 224 257T245 214Q262 175 254 128T266 59" />
                         </g>
                         <FxIcons key={`i${disaster}`} disaster={disaster} risks={risks} tier={tier} />
-                        {zoomed &&
-                          labels.map(([n, x, y]) => (
-                            <text
-                              className={n === province ? "map-label map-active" : "map-label"}
-                              x={x}
-                              y={y}
-                              key={n}
-                            >
-                              {n}
-                            </text>
-                          ))}
+                        <MapLabels
+                          scale={(boxWidth / nationalW) * 2 ** (labelStep(cur.w, nationalW) / 4)}
+                          boxWidth={boxWidth}
+                          showRegions={cur.w > nationalW * 0.35}
+                          selected={sheet ? province : null}
+                          risks={risks}
+                        />
+                        {zoomed && (
+                          <text className="map-label" x={45} y={246}>
+                            เมียนมา
+                          </text>
+                        )}
                         {zoomed && (
                           <g className="map-markers" onClick={(e) => e.stopPropagation()}>
                             <circle cx="113" cy="192" r="14" fill="#3d86fc" opacity=".2" />
@@ -1416,7 +1425,10 @@ function App() {
                           </button>
                         </div>
                         <div className="province-title" key={province}>
-                          <h3>{provinceTitle}</h3>
+                          <div>
+                            <h3>{provinceTitle}</h3>
+                            <small className="province-region">{regionOf(province)}</small>
+                          </div>
                           <span className={`risk risk-${severity}`}>
                             <span />
                             {riskLabels[severity]}

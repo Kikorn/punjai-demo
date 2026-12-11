@@ -576,6 +576,24 @@
   font-size: calc(11px * var(--label-scale, 1));
   stroke-width: 3px;
 }
+/* province / region names keep a constant on-screen size (--map-px = map units per screen px) */
+.province-map .map-label {
+  font-size: calc(9.5px * var(--map-px, 1));
+  stroke-width: calc(2.6px * var(--map-px, 1));
+}
+.province-map .map-label.map-active {
+  font-size: calc(11px * var(--map-px, 1));
+}
+.province-map .map-label.map-region {
+  font-size: calc(13px * var(--map-px, 1));
+  stroke-width: calc(3.5px * var(--map-px, 1));
+  font-weight: 800;
+  fill: #1f4f46;
+}
+.province-region {
+  display: block;
+  opacity: 0.7;
+}
 .route-line {
   pointer-events: none;
   fill: none;
