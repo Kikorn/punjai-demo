@@ -50,13 +50,13 @@ export const toProvinceMap = (lon: number, lat: number): [number, number] => [
   52.3 + ((merc(20.465) - merc(lat)) / (merc(20.465) - merc(5.613))) * 1022,
 ];
 
-export type HazardKind = "quake" | "storm" | "rain" | "landslide";
+export type HazardKind = "quake" | "storm" | "rain" | "landslide" | "flood";
 export type HazardEvent = {
   kind: HazardKind;
   place: string;
   lon: number;
   lat: number;
-  /** quake: magnitude, storm: wind km/h, rain: mm per 24 h, landslide: 3-day rainfall mm */
+  /** quake: magnitude, storm: wind km/h, rain: mm per 24 h, landslide: 3-day rainfall mm, flood: water depth cm */
   value: number;
   province: string | null;
   /** ทวีปที่เหตุการณ์นี้สังกัด (เหตุการณ์กลางทะเลนับเข้าทวีปที่ใกล้ที่สุด) */
@@ -85,6 +85,39 @@ const raw: [HazardKind, string, number, number, number][] = [
   ["landslide", "ยูนนาน", 101.5, 25.5, 210],
   ["landslide", "ตอนใต้ของเปรู", -72, -14, 330],
 ];
+/* อุทกภัย (จำลอง): [สถานที่, ลองจิจูด, ละติจูด, ระดับน้ำ ซม., ทวีป] */
+const floods: [string, number, number, number, ContinentId][] = [
+  ["กรุงเทพมหานคร", 100.5, 13.75, 70, "asia"],
+  ["พระนครศรีอยุธยา", 100.57, 14.35, 130, "asia"],
+  ["หาดใหญ่", 100.47, 7.0, 150, "asia"],
+  ["บังกลาเทศ", 89.9, 24.2, 180, "asia"],
+  ["ปากีสถานตอนใต้", 68.4, 26, 140, "asia"],
+  ["อินเดียตอนเหนือ", 82, 26, 110, "asia"],
+  ["จีนตอนกลาง", 113, 30, 135, "asia"],
+  ["กัมพูชา", 104.9, 11.6, 90, "asia"],
+  ["ฟิลิปปินส์ (ลูซอน)", 121, 15.5, 125, "asia"],
+  ["ญี่ปุ่นตอนใต้", 130.7, 33, 80, "asia"],
+  ["เยอรมนีตะวันตก", 7, 50.5, 120, "europe"],
+  ["อิตาลีตอนเหนือ", 11.5, 44.5, 85, "europe"],
+  ["สเปนตะวันออก", -0.4, 39.4, 160, "europe"],
+  ["โปแลนด์", 17, 51, 95, "europe"],
+  ["สหราชอาณาจักร", -1.5, 53.5, 65, "europe"],
+  ["ไนจีเรีย", 6.7, 7.8, 130, "africa"],
+  ["ซูดานใต้", 31, 8, 125, "africa"],
+  ["เคนยา", 39.5, -1.5, 90, "africa"],
+  ["โมซัมบิก", 35, -18, 170, "africa"],
+  ["ลิเบียตะวันออก", 22.6, 32.7, 75, "africa"],
+  ["ลุ่มน้ำมิสซิสซิปปี", -90.5, 33, 110, "north-america"],
+  ["เท็กซัส", -97.5, 30, 130, "north-america"],
+  ["แคนาดาตะวันตก", -122, 49.2, 70, "north-america"],
+  ["เม็กซิโกตอนใต้", -93, 18, 100, "north-america"],
+  ["ลุ่มน้ำแอมะซอน", -60, -3.1, 140, "south-america"],
+  ["โคลอมเบีย", -74.8, 9, 85, "south-america"],
+  ["อาร์เจนตินา", -59, -34, 75, "south-america"],
+  ["ควีนส์แลนด์", 146, -20, 120, "oceania"],
+  ["นิวเซาท์เวลส์", 151, -31, 100, "oceania"],
+  ["นิวซีแลนด์", 176, -38.5, 65, "oceania"],
+];
 /* ทวีปของแต่ละเหตุการณ์ (ระบุเองเพราะหลายจุดอยู่กลางทะเล จึงใช้ point-in-polygon ไม่ได้)
    ตุรกีจัดเป็นเอเชีย, มหาสมุทรอินเดียใต้ (ใกล้มอริเชียส/เรอูนียง) จัดเป็นแอฟริกา,
    มหาสมุทรแอตแลนติก (ใกล้หมู่เกาะแคริบเบียน) จัดเป็นอเมริกาเหนือ */
@@ -111,11 +144,10 @@ const placeContinent: Record<string, ContinentId> = {
   ยูนนาน: "asia",
   ตอนใต้ของเปรู: "south-america",
 };
-export const events: HazardEvent[] = raw.map(([kind, place, lon, lat, value]) => ({
-  kind, place, lon, lat, value,
-  province: provinceAt(...toProvinceMap(lon, lat)),
-  continent: placeContinent[place],
-}));
+export const events: HazardEvent[] = [
+  ...raw.map(([kind, place, lon, lat, value]) => ({ kind, place, lon, lat, value, continent: placeContinent[place] })),
+  ...floods.map(([place, lon, lat, value, continent]) => ({ kind: "flood" as const, place, lon, lat, value, continent })),
+].map((e) => ({ ...e, province: provinceAt(...toProvinceMap(e.lon, e.lat)) }));
 
 /** [level 2 from, level 3 from] */
 const thresholds: Record<HazardKind, [number, number]> = {
@@ -123,12 +155,14 @@ const thresholds: Record<HazardKind, [number, number]> = {
   storm: [63, 118],
   rain: [90, 150],
   landslide: [200, 300],
+  flood: [60, 120],
 };
 const titles: Record<HazardKind, (v: number) => string> = {
   quake: (v) => `แผ่นดินไหว ขนาด ${v}`,
   storm: (v) => `พายุ ลม ${v} กม./ชม.`,
   rain: (v) => `ฝนตกหนัก ${v} มม./24 ชม.`,
   landslide: (v) => `ดินถล่ม ฝนสะสม ${v} มม.`,
+  flood: (v) => `อุทกภัย ระดับน้ำ ${v} ซม.`,
 };
 export const eventTitle = (e: HazardEvent) => titles[e.kind](e.value);
 export const eventLevel = (e: HazardEvent) => {
@@ -137,19 +171,21 @@ export const eventLevel = (e: HazardEvent) => {
 };
 /** Which tab of the province map (0 flood, 1 quake, 2 storm/rain, 3 landslide) shows this event. */
 export const eventDisaster = (e: HazardEvent) =>
-  e.kind === "quake" ? 1 : e.kind === "landslide" ? 3 : 2;
+  e.kind === "flood" ? 0 : e.kind === "quake" ? 1 : e.kind === "landslide" ? 3 : 2;
 /** ลำดับความสำคัญ (ระดับก่อน แล้วค่อยดูความแรงเทียบเกณฑ์) ใช้เลือกว่าจะโชว์จุดไหนก่อนเมื่อซูมออก */
-export const eventRank = (e: HazardEvent) => eventLevel(e) + e.value / thresholds[e.kind][1] / 10;
+export const eventRank = (e: HazardEvent) => eventLevel(e) + e.value / thresholds[e.kind][1] / 10 + (e.kind === "flood" ? 0.6 : 0); // ให้อุทกภัยโชว์ก่อนเมื่อจุดซ้อนกัน
 
 export const color: Record<HazardKind, string> = {
   quake: "#d64541",
   storm: "#2870e0",
   rain: "#0f9aa8",
   landslide: "#a0693a",
+  flood: "#0a3fa8",
 };
 // ring pulse period per kind (quake is snappy, storm is slow and wide)
-export const ringSecs: Record<HazardKind, number> = { quake: 1.9, storm: 3, rain: 2.6, landslide: 2.2 };
+export const ringSecs: Record<HazardKind, number> = { quake: 1.9, storm: 3, rain: 2.6, landslide: 2.2, flood: 2.4 };
 const legend: [HazardKind, string][] = [
+  ["flood", "อุทกภัย"],
   ["quake", "แผ่นดินไหว"],
   ["storm", "พายุ"],
   ["rain", "ฝนตก"],

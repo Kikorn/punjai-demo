@@ -3289,3 +3289,14 @@
   visibility: hidden;
   transition: opacity 0.2s ease, visibility 0s 0.2s;
 }
+
+/* ---- ผู้ช่วยปันใจ: ปุ่มลอยในหน้าที่ไม่มีแผนที่ ---- */
+.chat-launcher.chat-launcher-float {
+  position: absolute;
+  z-index: 4;
+  right: 14px;
+  bottom: 70px; /* เหนือเมนูล่าง */
+}
+.chat-launcher.chat-launcher-float.no-nav { bottom: 24px; }
+/* เว้นท้ายหน้าให้เลื่อนพ้นปุ่มลอย */
+.device-inner:has(.chat-launcher-float) .screen .scroller { padding-bottom: 68px; }

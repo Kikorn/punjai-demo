@@ -924,7 +924,7 @@ const ProvinceLayer = memo(function ProvinceLayer({
 
 function App() {
   const [splash, setSplash] = useState<"pocket" | "thumbs" | "fading" | "done">("pocket");
-  const [screen, setScreen] = useState(1);
+  const [screen, setScreen] = useState(0); // เริ่มที่หน้าล็อกอิน
   const [dark, setDark] = useState(false);
   const [disaster, setDisaster] = useState(0);
   const [province, setProvince] = useState("เชียงใหม่");
@@ -2712,6 +2712,22 @@ function App() {
               <div className="home-indicator">
                 <span />
               </div>
+              {screen !== 1 && splash === "done" && (
+                <button
+                  ref={chatButtonRef}
+                  className={`chat-launcher chat-launcher-float${screen === 0 ? " no-nav" : ""}`}
+                  aria-label="คุยกับผู้ช่วยปันใจ"
+                  title="คุยกับผู้ช่วยปันใจ"
+                  aria-haspopup="dialog"
+                  aria-expanded={chatOpen}
+                  onClick={() => setChatOpen(true)}
+                >
+                  <Mascot size={38} className="chat-launcher-mascot" />
+                  <span className="chat-launcher-badge" aria-hidden="true">
+                    <Icon name="chat" size={10} />
+                  </span>
+                </button>
+              )}
               {chatOpen && (
                 <ChatPanel
                   onClose={() => {
@@ -2812,8 +2828,13 @@ function App() {
 
 const chatExamples = [
   {
+    question: "เข้าสู่ระบบอย่างไร",
+    topic: /ล็อกอิน|เข้าสู่ระบบ|สมัคร|รหัสผ่าน/,
+    reply: "กรอกอีเมลหรือเบอร์โทรกับรหัสผ่าน แล้วกด «เข้าสู่ระบบ» หรือเลือก LINE, Facebook, Google ได้ค่ะ ต้นแบบนี้ใช้ข้อมูลสมมติ ไม่ต้องใช้บัญชีจริงนะคะ",
+  },
+  {
     question: "ดูความเสี่ยงจังหวัด",
-    topic: /เสี่ยง|จังหวัด|น้ำท่วม|แผ่นดินไหว|พายุ|ดินถล่ม/,
+    topic: /เสี่ยง|จังหวัด|อุทกภัย|น้ำท่วม|แผ่นดินไหว|พายุ|ดินถล่ม/,
     reply: "แตะจังหวัดบนแผนที่ หรือเลือกชื่อจังหวัดจากเมนูด้านบน เพื่อดูระดับความเสี่ยงตามประเภทภัยพิบัติค่ะ",
   },
   {

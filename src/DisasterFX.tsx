@@ -402,6 +402,22 @@ export function CycloneIcon() {
   );
 }
 
+/** อุทกภัย: บ้านจมน้ำ */
+export function FloodIcon() {
+  return (
+    <>
+      <circle r="12" fill="#e4f1ff" stroke="#0a3fa8" strokeWidth="1.7" />
+      <path d="M-5.5-1.5h11V6h-11Z" fill="#fff4d6" />
+      <path d="M-8 0L0-8.5 8 0Z" fill="#d9534f" />
+      <rect x="-1.6" y="-.6" width="3.2" height="3.2" rx=".4" fill="#5b7fb8" />
+      <g className="fx-bob">
+        <path d="M-10.6 3.5q2.65-2.4 5.3 0t5.3 0 5.3 0 5.3 0Q9 11.2 0 11.3-9 11.2-10.6 3.5Z" fill="#2f7cf0" />
+        <path d="M-7 7.2q1.75-1.4 3.5 0t3.5 0 3.5 0 3.5 0" fill="none" stroke="#fff" strokeWidth=".9" strokeLinecap="round" />
+      </g>
+    </>
+  );
+}
+
 export function RainIcon() {
   return (
     <>

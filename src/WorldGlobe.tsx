@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { CycloneIcon, QuakeIcon, RainIcon, SlopeIcon } from "./DisasterFX";
+import { CycloneIcon, FloodIcon, QuakeIcon, RainIcon, SlopeIcon } from "./DisasterFX";
 import {
   color,
   eventLevel,
@@ -27,7 +27,7 @@ type Props = {
 };
 
 const Glyph = ({ kind }: { kind: HazardKind }) =>
-  kind === "quake" ? <QuakeIcon /> : kind === "storm" ? <CycloneIcon /> : kind === "rain" ? <RainIcon /> : <SlopeIcon />;
+  kind === "flood" ? <FloodIcon /> : kind === "quake" ? <QuakeIcon /> : kind === "storm" ? <CycloneIcon /> : kind === "rain" ? <RainIcon /> : <SlopeIcon />;
 
 /** จุดเหตุการณ์ (DOM) ตำแหน่ง/การซ่อนถูกกำหนดจาก globeScene.ts โดยตรง (style.transform และ attribute data-hide)
     React ดูแลเฉพาะรูปร่างและสถานะ "เลือกอยู่" */
