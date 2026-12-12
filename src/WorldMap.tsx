@@ -233,13 +233,27 @@ export function WorldMap({
             />
           </Suspense>
         </GlobeBoundary>
-        <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[calc(100%-1rem)] flex-wrap gap-x-2.5 gap-y-0.5 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[11px]">
-          {legend.map(([kind, label]) => (
-            <span key={kind}>
-              <b style={{ color: color[kind] }}>●</b> {label}
-            </span>
-          ))}
-          <span>ข้อมูลจำลอง</span>
+        <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[calc(100%-1rem)] flex-col gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-[10.5px] shadow-sm">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            {legend.map(([kind, label]) => (
+              <span key={kind}>
+                <b style={{ color: color[kind] }}>●</b> {label}
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 border-t border-[var(--line)] pt-1 font-bold">
+            <span>ระดับความเสี่ยง</span>
+            <span className="font-semibold text-[var(--muted)]">ต่ำ</span>
+            <span
+              aria-hidden="true"
+              className="inline-block h-[7px] w-14 rounded-full border border-[#8b182233]"
+              style={{
+                background: "linear-gradient(90deg, #ffffff 0%, #f8c6bd 35%, #df5348 68%, #8b1822 100%)",
+              }}
+            />
+            <span className="font-semibold text-[var(--muted)]">สูง</span>
+            <span className="ml-auto font-medium text-[var(--muted)]">· จำลอง</span>
+          </div>
         </div>
       </div>
     </div>

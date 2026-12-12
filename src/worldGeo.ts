@@ -2,7 +2,7 @@ import { feature } from "topojson-client";
 import { geoArea, geoBounds, geoCentroid, geoContains, geoDistance, geoEquirectangular, geoPath, type ExtendedFeature, type GeoGeometryObjects } from "d3-geo";
 import worldTopo from "world-atlas/countries-110m.json";
 import { COUNTRY_NAME_BY_EN, COUNTRY_NAME_BY_ID } from "./countryNames";
-import { continentById, type ContinentId } from "./WorldMap";
+import { continentById, eventLevel, events, type ContinentId } from "./WorldMap";
 
 /* ข้อมูลเส้นขอบโลกจริง (Natural Earth 1:110m ผ่านแพ็กเกจ world-atlas) ฝังเข้า bundle ตอน build
    ไม่มีการ fetch ตอนรันจริง ไฟล์นี้อยู่ใน chunk ของลูกโลก ไม่ถูกโหลดในแท็บประเทศไทย
@@ -94,10 +94,94 @@ type Part = {
   country: Country;
   id: string;
   continent: ContinentId;
+  risk: 0 | 1 | 2 | 3;
   /** วาด/ตรวจเฉพาะส่วนที่ลองจิจูดอยู่ใน (inside=true) หรือนอก (inside=false) ช่วง lon */
   clip?: { lon: [number, number]; inside: boolean };
   bounds: [[number, number], [number, number]];
 };
+
+/** ระดับความเสี่ยง 0-3 (ขาว -> แดงเข้ม) สำหรับแต่ละประเทศบนลูกโลก (ข้อมูลจำลอง) */
+const HIGH_RISK_IDS = new Set([
+  "392", // ญี่ปุ่น
+  "360", // อินโดนีเซีย
+  "608", // ฟิลิปปินส์
+  "152", // ชิลี
+  "036", // ออสเตรเลีย
+  "076", // บราซิล
+  "604", // เปรู
+  "356", // อินเดีย
+  "050", // บังกลาเทศ
+  "484", // เม็กซิโก
+  "380", // อิตาลี
+  "300", // กรีซ
+  "524", // เนปาล
+  "586", // ปากีสถาน
+  "170", // โคลอมเบีย
+  "320", // กัวเตมาลา
+  "598", // ปาปัวนิวกินี
+  "554", // นิวซีแลนด์
+  "450", // มาดากัสการ์
+]);
+const MED_RISK_IDS = new Set([
+  "764", // ไทย
+  "104", // เมียนมา
+  "792", // ตุรกี
+  "704", // เวียดนาม
+  "156", // จีน
+  "840", // สหรัฐอเมริกา
+  "410", // เกาหลีใต้
+  "158", // ไต้หวัน
+  "458", // มาเลเซีย
+  "116", // กัมพูชา
+  "418", // ลาว
+  "364", // อิหร่าน
+  "004", // อัฟกานิสถาน
+  "218", // เอกวาดอร์
+  "862", // เวเนซุเอลา
+  "508", // โมซัมบิก
+  "231", // เอธิโอเปีย
+  "566", // ไนจีเรีย
+  "724", // สเปน
+  "620", // โปรตุเกส
+]);
+const WATCH_RISK_IDS = new Set([
+  "250", // ฝรั่งเศส
+  "276", // เยอรมนี
+  "826", // สหราชอาณาจักร
+  "643", // รัสเซีย
+  "032", // อาร์เจนตินา
+  "710", // แอฟริกาใต้
+  "012", // แอลจีเรีย
+  "818", // อียิปต์
+  "404", // เคนยา
+  "682", // ซาอุดีอาระเบีย
+  "398", // คาซัคสถาน
+  "496", // มองโกเลีย
+  "616", // โปแลนด์
+  "804", // ยูเครน
+  "504", // โมร็อกโก
+  "788", // ตูนิเซีย
+  "144", // ศรีลังกา
+]);
+
+function riskOf(country: Country, id: string, continent: ContinentId): 0 | 1 | 2 | 3 {
+  if (continent === "antarctica" || country.properties?.name === "Greenland" || id === "304") return 0;
+  let risk: 0 | 1 | 2 | 3 = 0;
+  if (HIGH_RISK_IDS.has(id)) risk = 3;
+  else if (MED_RISK_IDS.has(id)) risk = 2;
+  else if (WATCH_RISK_IDS.has(id)) risk = 1;
+  else {
+    const code = Number.parseInt(id, 10);
+    if (Number.isFinite(code) && code % 5 === 0) risk = 1;
+  }
+  for (const e of events) {
+    if (geoContains(country, [e.lon, e.lat])) {
+      const lvl = eventLevel(e) as 0 | 1 | 2 | 3;
+      if (lvl > risk) risk = lvl;
+    }
+  }
+  return risk;
+}
 
 /** ทวีปของประเทศ ถ้าหาไม่เจอจะใช้ทวีปที่ใกล้ที่สุด เพื่อไม่ให้ประเทศหลุดจากแผนที่ */
 function continentOf(country: Country, id: string): ContinentId {
@@ -122,10 +206,25 @@ for (const country of countries) {
   const bounds = geoBounds(country);
   const split = SPLITS.find((s) => s.id === id);
   if (split) {
-    parts.push({ country, id, bounds, continent: split.inside, clip: { lon: split.lon, inside: true } });
-    parts.push({ country, id, bounds, continent: split.outside, clip: { lon: split.lon, inside: false } });
+    parts.push({
+      country,
+      id,
+      bounds,
+      continent: split.inside,
+      risk: riskOf(country, id, split.inside),
+      clip: { lon: split.lon, inside: true },
+    });
+    parts.push({
+      country,
+      id,
+      bounds,
+      continent: split.outside,
+      risk: riskOf(country, id, split.outside),
+      clip: { lon: split.lon, inside: false },
+    });
   } else {
-    parts.push({ country, id, bounds, continent: continentOf(country, id) });
+    const continent = continentOf(country, id);
+    parts.push({ country, id, bounds, continent, risk: riskOf(country, id, continent) });
   }
 }
 const thailand = parts.find((p) => p.id === THAILAND);
@@ -250,16 +349,23 @@ export function hitTest(lonDeg: number, latDeg: number, tolerance = 0): Hit | nu
 
 /* ---------- วาดลง canvas (equirectangular: x = ลองจิจูด, y = ละติจูด) ---------- */
 
+/** สีระดับความเสี่ยงบนลูกโลก: ขาว -> แดงเข้ม */
+export const RISK_COLORS: readonly [string, string, string, string] = [
+  "#ffffff", // 0: ความเสี่ยงต่ำ (ขาว)
+  "#f8c6bd", // 1: เฝ้าระวัง
+  "#df5348", // 2: ความเสี่ยงปานกลาง
+  "#8b1822", // 3: ความเสี่ยงสูง (แดงเข้ม)
+];
+
 export const COLORS = {
-  ocean: "#ffffff",
-  land: "#fde047", // ทวีป
-  landLine: "#ca8a04", // เส้นขอบประเทศ/ทวีป (เหลืองเข้มกว่า)
-  thailand: "#eab308",
-  thailandLine: "#a16207",
-  selected: "#f59e0b", // ทวีปที่เลือก (อำพัน)
+  ocean: "#e7eff6",
+  landLine: "#968e86", // เส้นขอบประเทศ/ทวีป
+  thailandLine: "#78350f",
+  selectedTint: "rgba(250, 204, 21, 0.16)", // ไฮไลต์ทวีปที่เลือกโดยยังเห็นสีระดับความเสี่ยง
   selectedLine: "#b45309",
-  hover: "#fef08a", // ทวีปที่ชี้เมาส์ (สว่างขึ้นเล็กน้อย)
+  hoverTint: "rgba(254, 240, 138, 0.18)",
   hoverLine: "#ca8a04",
+  dimOverlay: "rgba(231, 239, 246, 0.52)",
 };
 
 function setup(ctx: CanvasRenderingContext2D, W: number, H: number) {
@@ -298,18 +404,21 @@ function paintParts(
   W: number,
   H: number,
   list: Part[],
-  fill: string,
-  line: string,
+  fill: string | ((p: Part) => string) | null,
+  line: string | null,
   lineWidth: number,
 ) {
   const path = setup(ctx, W, H);
   ctx.lineJoin = "round";
-  for (const p of list) {
-    drawPart(ctx, path, p, W, H, () => {
-      ctx.fillStyle = fill;
-      ctx.fill();
-    });
+  if (fill) {
+    for (const p of list) {
+      drawPart(ctx, path, p, W, H, () => {
+        ctx.fillStyle = typeof fill === "function" ? fill(p) : fill;
+        ctx.fill();
+      });
+    }
   }
+  if (!line) return;
   // เส้นขอบวาดหลังสีพื้นทั้งหมด เส้นจึงไม่ถูกสีของประเทศข้างเคียงทับ
   ctx.strokeStyle = line;
   ctx.lineWidth = lineWidth;
@@ -319,10 +428,10 @@ function paintParts(
 }
 
 function paintThailand(ctx: CanvasRenderingContext2D, W: number, H: number, k: number) {
-  if (thailand) paintParts(ctx, W, H, [thailand], COLORS.thailand, COLORS.thailandLine, Math.max(1, 1.6 * k));
+  if (thailand) paintParts(ctx, W, H, [thailand], RISK_COLORS[thailand.risk], COLORS.thailandLine, Math.max(1.2, 2 * k));
 }
 
-/** texture ฐาน: มหาสมุทรสีขาว ทวีปสีเหลือง ประเทศไทยเหลืองเข้มกว่า (วาดครั้งเดียวตอนสร้างลูกโลก) */
+/** texture ฐาน: มหาสมุทรสีฟ้าอ่อน ประเทศลงสีตามระดับความเสี่ยง ขาว -> แดงเข้ม (วาดครั้งเดียวตอนสร้างลูกโลก) */
 export function buildBase(W: number, H: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -332,12 +441,12 @@ export function buildBase(W: number, H: number): HTMLCanvasElement {
   const k = W / 4096;
   ctx.fillStyle = COLORS.ocean;
   ctx.fillRect(0, 0, W, H);
-  paintParts(ctx, W, H, parts, COLORS.land, COLORS.landLine, Math.max(0.8, 1.2 * k));
+  paintParts(ctx, W, H, parts, (p) => RISK_COLORS[p.risk], COLORS.landLine, Math.max(0.8, 1.2 * k));
   paintThailand(ctx, W, H, k);
   return canvas;
 }
 
-/** วาดไฮไลต์ทวีปที่เลือก/ที่ชี้เมาส์ ทับลงบน texture ฐานที่คัดลอกมาแล้ว */
+/** วาดไฮไลต์ทวีปที่เลือก/ที่ชี้เมาส์ ทับลงบน texture ฐานโดยคงสีระดับความเสี่ยง ขาว-แดงเข้ม ไว้ชัดเจน */
 export function paintHighlight(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -346,10 +455,23 @@ export function paintHighlight(
   hover: ContinentId | null,
 ) {
   const k = W / 4096;
-  const paint = (id: ContinentId, fill: string, line: string, lineWidth: number) => {
-    paintParts(ctx, W, H, parts.filter((p) => p.continent === id), fill, line, lineWidth);
-    if (id === "asia") paintThailand(ctx, W, H, k); // ประเทศไทยยังต้องเด่นกว่าทวีป
+  if (selected) {
+    paintParts(
+      ctx,
+      W,
+      H,
+      parts.filter((p) => p.continent !== selected),
+      COLORS.dimOverlay,
+      null,
+      0,
+    );
+  }
+  const paint = (id: ContinentId, tint: string, line: string, lineWidth: number) => {
+    paintParts(ctx, W, H, parts.filter((p) => p.continent === id), tint, line, lineWidth);
+    if (id === "asia" && thailand) {
+      paintParts(ctx, W, H, [thailand], null, COLORS.thailandLine, Math.max(1.4, 2.2 * k));
+    }
   };
-  if (hover && hover !== selected) paint(hover, COLORS.hover, COLORS.hoverLine, Math.max(1, 1.3 * k));
-  if (selected) paint(selected, COLORS.selected, COLORS.selectedLine, Math.max(1.4, 2 * k));
+  if (hover && hover !== selected) paint(hover, COLORS.hoverTint, COLORS.hoverLine, Math.max(1, 1.4 * k));
+  if (selected) paint(selected, COLORS.selectedTint, COLORS.selectedLine, Math.max(1.6, 2.4 * k));
 }

@@ -27,6 +27,8 @@ import {
   type ContinentId,
   type HazardEvent,
 } from "./WorldMap";
+import punjaiLogo from "./assets/punjai-logo.png";
+import punjaiMascot from "./assets/punjai-mascot.png";
 
 const icons: Record<string, ReactNode> = {
   map: (
@@ -205,14 +207,28 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
 }
 function Logo({ size = 40 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true">
-      <rect width="48" height="48" rx="15" fill="#FACC15" />
-      <path d="M24 38s-13-9-13-18a13 13 0 1 1 26 0c0 9-13 18-13 18Z" fill="#fff" />
-      <path
-        d="M24 26.5 18.6 21a3.2 3.2 0 0 1 4.5-4.6l.9.9.9-.9a3.2 3.2 0 0 1 4.5 4.6Z"
-        fill="#765605"
-      />
-    </svg>
+    <img
+      src={punjaiLogo}
+      width={size}
+      height={size}
+      alt=""
+      aria-hidden="true"
+      className="app-logo"
+      style={{ width: size, height: size }}
+    />
+  );
+}
+function Mascot({ size = 40, className = "" }: { size?: number; className?: string }) {
+  return (
+    <img
+      src={punjaiMascot}
+      width={size}
+      height={size}
+      alt=""
+      aria-hidden="true"
+      className={`app-mascot ${className}`.trim()}
+      style={{ width: size, height: size }}
+    />
   );
 }
 
@@ -801,6 +817,7 @@ const ProvinceLayer = memo(function ProvinceLayer({
 });
 
 function App() {
+  const [splash, setSplash] = useState<"showing" | "fading" | "done">("showing");
   const [screen, setScreen] = useState(1);
   const [dark, setDark] = useState(false);
   const [disaster, setDisaster] = useState(0);
@@ -860,6 +877,17 @@ function App() {
   const [signup, setSignup] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [modal, setModal] = useState<{ title: string; body: ReactNode } | null>(null);
+
+  useEffect(() => {
+    if (splash === "done") return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (splash === "showing") {
+      const timer = window.setTimeout(() => setSplash("fading"), reduced ? 220 : 1850);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setTimeout(() => setSplash("done"), reduced ? 120 : 750);
+    return () => window.clearTimeout(timer);
+  }, [splash]);
 
   function currentView(): MapView {
     return viewRef.current ?? { ...nationalCenter, w: nationalWidth(aspectRef.current) };
@@ -1141,6 +1169,7 @@ function App() {
   }
 
   function go(next: number) {
+    if (splash === "showing") setSplash("fading");
     setScreen(next);
     setCenterId(null);
     setModal(null);
@@ -1328,7 +1357,7 @@ function App() {
           <div className="device-side side-one" />
           <div className="device-side side-two" />
           <div className={`device${screen === 3 ? " device-donation" : ""}`}>
-            <div className="device-inner">
+            <div className="device-inner" data-splash={splash}>
               <div className="status">
                 <strong>9:41</strong>
                 <div className="island" />
@@ -1342,7 +1371,7 @@ function App() {
                 {screen === 0 && (
                   <div className="scroller login-screen">
                     <div className="login-brand">
-                      <Logo size={68} />
+                      <Mascot size={92} className="login-mascot" />
                       <h2>ปันใจ</h2>
                       <p>ช่วยเหลือและแจ้งเตือนภัยพิบัติ</p>
                     </div>
@@ -1670,7 +1699,10 @@ function App() {
                           aria-expanded={chatOpen}
                           onClick={() => setChatOpen(true)}
                         >
-                          <Icon name="chat" size={23} />
+                          <Mascot size={38} className="chat-launcher-mascot" />
+                          <span className="chat-launcher-badge" aria-hidden="true">
+                            <Icon name="chat" size={10} />
+                          </span>
                         </button>
                       </div>
                       <PersonThrower
@@ -2346,6 +2378,32 @@ function App() {
                   </section>
                 </div>
               )}
+              {splash !== "done" && (
+                <div
+                  className={`splash-screen${splash === "fading" ? " fading" : ""}`}
+                  role="status"
+                  aria-label="กำลังโหลดแอปปันใจ"
+                  onClick={() => {
+                    if (splash === "showing") setSplash("fading");
+                  }}
+                >
+                  <div className="splash-center">
+                    <div className="splash-glow" aria-hidden="true" />
+                    <img
+                      src={punjaiLogo}
+                      width={148}
+                      height={148}
+                      alt="ปันใจ"
+                      className="splash-logo"
+                    />
+                    <div className="splash-loader" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
           <div className="device-caption">
@@ -2442,7 +2500,9 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
         }}
       >
         <header className="chat-header">
-          <Logo size={38} />
+          <span className="chat-avatar chat-avatar-lg">
+            <Mascot size={36} />
+          </span>
           <div>
             <h3 id="chat-title">ผู้ช่วยปันใจ</h3>
             <p>ผู้ช่วยอัจฉริยะ · สนทนาจำลอง</p>
@@ -2457,7 +2517,11 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
         <div className="chat-log" ref={logRef} role="log" aria-label="บทสนทนา">
           {messages.map(({ fromUser, text }, index) => (
             <div className={fromUser ? "chat-message from-user" : "chat-message"} key={index}>
-              {!fromUser && <Logo size={23} />}
+              {!fromUser && (
+                <span className="chat-avatar chat-avatar-sm">
+                  <Mascot size={24} />
+                </span>
+              )}
               <p>
                 <span className="sr-only">{fromUser ? "คุณ: " : "ผู้ช่วยปันใจ: "}</span>
                 {text}
