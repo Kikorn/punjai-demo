@@ -220,18 +220,144 @@ const screens = [
   { title: "เข้าสู่ระบบ", detail: "เริ่มต้นใช้งาน", icon: "login" },
   { title: "แผนที่ภัยพิบัติ", detail: "ดูความเสี่ยงใกล้คุณ", icon: "map" },
   { title: "ข่าวสารภัยพิบัติ", detail: "ติดตามสถานการณ์", icon: "news" },
-  { title: "บริจาคและนัดรับ", detail: "ส่งต่อความช่วยเหลือ", icon: "heart" },
+  { title: "ศูนย์รับบริจาค", detail: "บริจาคเงินใกล้ตำแหน่งคุณ", icon: "heart" },
   { title: "บัญชีของฉัน", detail: "ดูประวัติการบริจาค", icon: "user" },
 ];
 const disasters = ["น้ำท่วม", "แผ่นดินไหว", "พายุ", "ดินถล่ม"];
-const foundation = ["มูลนิธิกระจกเงา", "สภากาชาดไทย"];
-const news = [
+const money = (n: number) => n.toLocaleString("th-TH");
+
+// ศูนย์รับบริจาค (มูลนิธิสมมุติ รับเฉพาะเงินบริจาค) เรียงจากใกล้ไปไกลตามตำแหน่งของผู้ใช้
+const centers = [
+  {
+    id: 0,
+    name: "มูลนิธิน้ำใจพร้อมช่วย",
+    district: "จตุจักร",
+    address: "ถนนพหลโยธิน แขวงจตุจักร เขตจตุจักร กรุงเทพมหานคร",
+    distance: 0.8,
+    hours: "ทุกวัน 08:30 – 17:00 น.",
+    about:
+      "มูลนิธิที่ระดมทุนช่วยครัวเรือนผู้ประสบอุทกภัยทั่วประเทศ เน้นส่งถุงยังชีพและน้ำดื่มสะอาดภายใน 48 ชั่วโมงหลังเกิดเหตุ",
+    uses: ["ถุงยังชีพและน้ำดื่มสะอาด", "ค่าขนส่งทีมอาสาลงพื้นที่", "เครื่องกรองน้ำสำหรับชุมชน"],
+    raised: 1284500,
+    donors: 2146,
+    goal: 2000000,
+  },
+  {
+    id: 1,
+    name: "มูลนิธิร่วมใจช่วยภัยพิบัติ",
+    district: "ลาดพร้าว",
+    address: "ถนนลาดพร้าว แขวงลาดพร้าว เขตลาดพร้าว กรุงเทพมหานคร",
+    distance: 1.9,
+    hours: "จันทร์ – ศุกร์ 09:00 – 16:30 น.",
+    about:
+      "ช่วยผู้ประสบแผ่นดินไหวและดินถล่ม ซ่อมแซมที่อยู่อาศัยเบื้องต้น และส่งวิศวกรอาสาไปตรวจความปลอดภัยของอาคาร",
+    uses: ["วัสดุซ่อมแซมบ้านเรือนเบื้องต้น", "ค่าตรวจประเมินความปลอดภัยอาคาร", "เต็นท์และที่พักชั่วคราว"],
+    raised: 962300,
+    donors: 1538,
+    goal: 1500000,
+  },
+  {
+    id: 2,
+    name: "มูลนิธิบ้านอุ่นใจ",
+    district: "บางซื่อ",
+    address: "ถนนกำแพงเพชร 2 แขวงบางซื่อ เขตบางซื่อ กรุงเทพมหานคร",
+    distance: 3.2,
+    hours: "ทุกวัน 09:00 – 18:00 น.",
+    about: "ดูแลศูนย์พักพิงชั่วคราวสำหรับครอบครัวที่ต้องอพยพ มีที่นอน อาหารร้อน และมุมปลอดภัยสำหรับเด็ก",
+    uses: ["อาหารและน้ำดื่มในศูนย์พักพิง", "ผ้าห่มและของใช้จำเป็น", "พื้นที่ปลอดภัยสำหรับเด็กและผู้สูงอายุ"],
+    raised: 748900,
+    donors: 1204,
+    goal: 1000000,
+  },
+  {
+    id: 3,
+    name: "มูลนิธิรวมพลังอาสา",
+    district: "ดินแดง",
+    address: "ถนนวิภาวดีรังสิต แขวงดินแดง เขตดินแดง กรุงเทพมหานคร",
+    distance: 4.6,
+    hours: "จันทร์ – เสาร์ 08:00 – 16:00 น.",
+    about: "เครือข่ายอาสากู้ภัยทางน้ำและทางบก ระดมทุนซื้ออุปกรณ์ช่วยชีวิตและฝึกอบรมอาสาสมัครใหม่",
+    uses: ["เรือท้องแบนและเสื้อชูชีพ", "ไฟฉายและวิทยุสื่อสาร", "ค่าฝึกอบรมอาสาสมัคร"],
+    raised: 531200,
+    donors: 877,
+    goal: 800000,
+  },
+  {
+    id: 4,
+    name: "มูลนิธิฟ้าใหม่เพื่อผู้ประสบภัย",
+    district: "พญาไท",
+    address: "ถนนพหลโยธิน แขวงสามเสนใน เขตพญาไท กรุงเทพมหานคร",
+    distance: 6.1,
+    hours: "จันทร์ – ศุกร์ 09:00 – 17:00 น.",
+    about: "ช่วยฟื้นฟูชีวิตหลังภัยพิบัติ ทั้งทุนการศึกษาให้เด็กที่ได้รับผลกระทบและอุปกรณ์ทำมาหากินให้ครัวเรือน",
+    uses: ["ทุนการศึกษาและอุปกรณ์การเรียน", "เครื่องมือประกอบอาชีพ", "ซ่อมแซมห้องเรียนที่เสียหาย"],
+    raised: 417800,
+    donors: 702,
+    goal: 600000,
+  },
+  {
+    id: 5,
+    name: "มูลนิธิสายน้ำแห่งความหวัง",
+    district: "ดอนเมือง",
+    address: "ถนนสรงประภา แขวงดอนเมือง เขตดอนเมือง กรุงเทพมหานคร",
+    distance: 8.4,
+    hours: "ทุกวัน 08:30 – 16:30 น.",
+    about: "ทำงานกับชุมชนริมน้ำ ติดตั้งระบบเตือนภัยน้ำหลากและให้ความรู้เรื่องการเตรียมพร้อมรับมืออุทกภัย",
+    uses: ["เครื่องวัดระดับน้ำและไซเรนเตือนภัย", "คู่มือและอบรมชุมชน", "ถุงทรายและอุปกรณ์กั้นน้ำ"],
+    raised: 356400,
+    donors: 615,
+    goal: 500000,
+  },
+  {
+    id: 6,
+    name: "มูลนิธิแผ่นดินเดียวกัน",
+    district: "บางเขน",
+    address: "ถนนรามอินทรา แขวงอนุสาวรีย์ เขตบางเขน กรุงเทพมหานคร",
+    distance: 9.7,
+    hours: "จันทร์ – เสาร์ 09:00 – 16:00 น.",
+    about: "จัดหน่วยแพทย์และพยาบาลอาสาออกตรวจสุขภาพผู้ประสบภัยในพื้นที่ห่างไกล",
+    uses: ["ยาสามัญและเวชภัณฑ์", "ค่าเดินทางหน่วยแพทย์เคลื่อนที่", "ชุดปฐมพยาบาลประจำชุมชน"],
+    raised: 289600,
+    donors: 498,
+    goal: 400000,
+  },
+];
+const nearestCenters = [...centers].sort((a, b) => a.distance - b.distance);
+const recentDonors = [
+  { who: "คุณนิภา ร.", amount: 500, time: "5 นาทีที่แล้ว" },
+  { who: "ผู้ไม่ประสงค์ออกนาม", amount: 1000, time: "18 นาทีที่แล้ว" },
+  { who: "คุณธนกร ว.", amount: 200, time: "42 นาทีที่แล้ว" },
+  { who: "คุณมาลี ส.", amount: 300, time: "1 ชั่วโมงที่แล้ว" },
+  { who: "ผู้ไม่ประสงค์ออกนาม", amount: 100, time: "2 ชั่วโมงที่แล้ว" },
+];
+const maxDonation = 1000000;
+
+const newsCats = ["น้ำท่วม", "แผ่นดินไหว", "พายุ", "ดินถล่ม", "ประกาศเตือนภัย", "การช่วยเหลือ"] as const;
+type NewsCat = (typeof newsCats)[number];
+const catClass: Record<NewsCat, string> = {
+  น้ำท่วม: "water",
+  แผ่นดินไหว: "quake",
+  พายุ: "storm",
+  ดินถล่ม: "slide",
+  ประกาศเตือนภัย: "alert",
+  การช่วยเหลือ: "help",
+};
+type NewsItem = {
+  title: string;
+  source: string;
+  time: string;
+  cat: NewsCat;
+  body: string;
+  photo?: number; // ข่าวที่มีรูปถ่ายใน public/relief-N.jpg ที่เหลือใช้ภาพประกอบวาดตามหมวด
+};
+const news: NewsItem[] = [
   {
     title: "เชียงใหม่เฝ้าระวังน้ำปิง หลังฝนตกหนักต่อเนื่องหลายพื้นที่",
     source: "ไทยรัฐออนไลน์",
     time: "15 นาทีที่แล้ว",
     cat: "น้ำท่วม",
     body: "เจ้าหน้าที่เฝ้าติดตามระดับน้ำปิงและเตรียมจุดพักพิงชั่วคราว ขอให้ประชาชนในพื้นที่ลุ่มต่ำติดตามประกาศจากหน่วยงานท้องถิ่นอย่างใกล้ชิด",
+    photo: 0,
   },
   {
     title: "เปิดจุดรับบริจาคสิ่งของเพื่อช่วยเหลือผู้ประสบภัยภาคเหนือ",
@@ -239,6 +365,7 @@ const news = [
     time: "1 ชั่วโมงที่แล้ว",
     cat: "ประกาศเตือนภัย",
     body: "ศูนย์ประสานงานเปิดรับน้ำดื่ม อาหารแห้ง และเสื้อผ้าสภาพดี เพื่อส่งต่อให้ครัวเรือนที่ได้รับผลกระทบ",
+    photo: 1,
   },
   {
     title: "สำรวจถนนบนพื้นที่สูง หลังเกิดแรงสั่นสะเทือนในภาคเหนือ",
@@ -246,8 +373,256 @@ const news = [
     time: "3 ชั่วโมงที่แล้ว",
     cat: "แผ่นดินไหว",
     body: "ทีมสำรวจลงพื้นที่ตรวจสอบถนนและสิ่งปลูกสร้าง ประชาชนควรหลีกเลี่ยงเส้นทางที่มีประกาศปิดชั่วคราว",
+    photo: 2,
+  },
+  {
+    title: "พายุฝนฟ้าคะนองลมกระโชกแรง ต้นไม้ล้มทับสายไฟหลายจุด",
+    source: "ศูนย์เตือนภัยปันใจ",
+    time: "4 ชั่วโมงที่แล้ว",
+    cat: "พายุ",
+    body: "ลมกระโชกแรงพัดต้นไม้ล้มขวางถนนและทับสายไฟในหลายชุมชน เจ้าหน้าที่เร่งตัดต้นไม้และตัดกระแสไฟเพื่อความปลอดภัย ขอให้ประชาชนอยู่ห่างจากเสาไฟและสายไฟที่ขาด",
+  },
+  {
+    title: "ฝนตกหนักภาคใต้ต่อเนื่อง เตือนน้ำป่าไหลหลากในพื้นที่ใกล้เชิงเขา",
+    source: "ศูนย์ข้อมูลสถานการณ์น้ำ",
+    time: "5 ชั่วโมงที่แล้ว",
+    cat: "น้ำท่วม",
+    body: "ปริมาณฝนสะสมสูงต่อเนื่องหลายวัน หมู่บ้านใกล้เชิงเขาและริมลำน้ำควรเตรียมพร้อมอพยพ เก็บของมีค่าไว้ที่สูง และติดตามประกาศจากผู้นำชุมชน",
+  },
+  {
+    title: "พบรอยแยกบนไหล่เขา อาสาสมัครเตือนเสี่ยงดินถล่มหลังฝนสะสม",
+    source: "เครือข่ายอาสาปันใจ",
+    time: "6 ชั่วโมงที่แล้ว",
+    cat: "ดินถล่ม",
+    body: "ชาวบ้านพบรอยแยกบริเวณไหล่เขาหลังหมู่บ้าน อาสาสมัครแนะนำให้ย้ายออกจากบ้านที่อยู่ใต้เนินชั่วคราว จนกว่าเจ้าหน้าที่จะตรวจสอบเสร็จสิ้น",
+  },
+  {
+    title: "เปิดศูนย์พักพิงชั่วคราวเพิ่ม 5 แห่ง รองรับผู้อพยพจากพื้นที่ลุ่มต่ำ",
+    source: "ปันใจนิวส์",
+    time: "7 ชั่วโมงที่แล้ว",
+    cat: "การช่วยเหลือ",
+    body: "ศูนย์พักพิงแห่งใหม่จัดเตรียมที่นอน อาหารร้อน และน้ำดื่มสะอาด พร้อมมุมสำหรับเด็กและผู้สูงอายุ ผู้ที่ต้องการที่พักสามารถติดต่อเจ้าหน้าที่ประจำศูนย์ได้ทุกวัน",
+  },
+  {
+    title: "เตรียมกระเป๋าฉุกเฉิน 72 ชั่วโมง ก่อนภัยพิบัติมาถึง ต้องมีอะไรบ้าง",
+    source: "ศูนย์เตือนภัยปันใจ",
+    time: "9 ชั่วโมงที่แล้ว",
+    cat: "ประกาศเตือนภัย",
+    body: "ควรมีน้ำดื่ม อาหารแห้ง ไฟฉาย แบตเตอรี่สำรอง ยาประจำตัว และสำเนาเอกสารสำคัญใส่ถุงกันน้ำ วางไว้ในจุดที่หยิบได้ง่ายและบอกคนในบ้านให้รู้ตำแหน่ง",
+  },
+  {
+    title: "ตรวจวัดแผ่นดินไหวขนาดเล็กต่อเนื่อง 3 ครั้ง ยังไม่พบรายงานความเสียหาย",
+    source: "ทีมสำรวจธรณีวิทยา",
+    time: "10 ชั่วโมงที่แล้ว",
+    cat: "แผ่นดินไหว",
+    body: "แรงสั่นไหวขนาดเล็กเกิดขึ้นต่อเนื่องในช่วงดึก ผู้เชี่ยวชาญระบุว่าเป็นการปรับตัวของรอยเลื่อนตามปกติ แต่ยังเฝ้าติดตามอย่างใกล้ชิดและขอให้ประชาชนไม่ตื่นตระหนก",
+  },
+  {
+    title: "มรสุมแรงขึ้นในอ่าวไทย เรือเล็กควรงดออกจากฝั่งชั่วคราว",
+    source: "ศูนย์เตือนภัยปันใจ",
+    time: "12 ชั่วโมงที่แล้ว",
+    cat: "พายุ",
+    body: "คลื่นสูง 2 – 3 เมตรในบางช่วง ชาวประมงและผู้ประกอบการเรือท่องเที่ยวควรตรวจสอบประกาศก่อนออกเรือทุกครั้ง และเตรียมอุปกรณ์ชูชีพให้พร้อม",
+  },
+  {
+    title: "ระดับน้ำเจ้าพระยาทรงตัว ยังไม่มีคำสั่งอพยพ แต่ขอให้เฝ้าระวัง",
+    source: "ศูนย์ข้อมูลสถานการณ์น้ำ",
+    time: "14 ชั่วโมงที่แล้ว",
+    cat: "น้ำท่วม",
+    body: "ระดับน้ำยังอยู่ต่ำกว่าคันกั้นน้ำ เจ้าหน้าที่ตรวจสอบแนวป้องกันตลอดวัน หากมีการเปลี่ยนแปลงจะแจ้งเตือนผ่านช่องทางของหน่วยงานทันที",
+  },
+  {
+    title: "อาสาสมัครแจกถุงยังชีพ ให้ครัวเรือนที่ได้รับผลกระทบกว่า 800 หลังคาเรือน",
+    source: "เครือข่ายอาสาปันใจ",
+    time: "16 ชั่วโมงที่แล้ว",
+    cat: "การช่วยเหลือ",
+    body: "ทีมอาสาแบ่งสายส่งถุงยังชีพถึงบ้านที่เข้าถึงยาก โดยให้ความสำคัญกับครัวเรือนที่มีผู้สูงอายุ ผู้ป่วย และเด็กเล็กเป็นลำดับแรก",
+  },
+  {
+    title: "ถนนสายรองถูกตัดขาดหลังดินสไลด์ เจ้าหน้าที่เร่งเปิดเส้นทาง",
+    source: "ปันใจนิวส์",
+    time: "เมื่อวาน",
+    cat: "ดินถล่ม",
+    body: "ดินและหินไหลลงปิดผิวถนนเป็นช่วงยาว รถบรรทุกเล็กผ่านไม่ได้ เจ้าหน้าที่ใช้รถแบ็กโฮเปิดเส้นทางและแนะนำให้ผู้เดินทางใช้เส้นทางอ้อมไปก่อน",
+  },
+  {
+    title: "ซ้อมแผนอพยพแผ่นดินไหวในโรงเรียนและอาคารสูง ผู้ปกครองควรรู้อะไร",
+    source: "ศูนย์เตือนภัยปันใจ",
+    time: "เมื่อวาน",
+    cat: "ประกาศเตือนภัย",
+    body: "ควรซ้อมหมอบ ป้องกันศีรษะ และยึดเกาะที่กำบังเมื่อรู้สึกสั่นไหว รู้เส้นทางหนีไฟและจุดรวมพล และไม่ใช้ลิฟต์ขณะอพยพ",
+  },
+  {
+    title: "แรงสั่นไหวระดับ 3 รับรู้ได้ในอาคารสูง ผู้เชี่ยวชาญแนะตรวจรอยร้าว",
+    source: "ทีมสำรวจธรณีวิทยา",
+    time: "เมื่อวาน",
+    cat: "แผ่นดินไหว",
+    body: "ผู้อาศัยในอาคารสูงรู้สึกถึงการสั่นไหวเล็กน้อยครู่หนึ่ง แนะนำให้ตรวจดูรอยร้าวบนผนังและเสา หากพบรอยร้าวผิดปกติให้แจ้งนิติบุคคลหรือวิศวกรตรวจสอบ",
+  },
+  {
+    title: "หน่วยแพทย์เคลื่อนที่ออกตรวจสุขภาพผู้ประสบภัย พร้อมแจกยาสามัญประจำบ้าน",
+    source: "ปันใจนิวส์",
+    time: "2 วันที่แล้ว",
+    cat: "การช่วยเหลือ",
+    body: "ทีมแพทย์และพยาบาลอาสาตั้งจุดตรวจในชุมชนที่น้ำเพิ่งลด ให้บริการตรวจสุขภาพเบื้องต้น ทำแผล และแจกยาสามัญ โดยไม่มีค่าใช้จ่าย",
+  },
+  {
+    title: "เตือนระวังโรคที่มากับน้ำท่วม ลุยน้ำแล้วควรล้างเท้าและทำให้แห้ง",
+    source: "ศูนย์เตือนภัยปันใจ",
+    time: "2 วันที่แล้ว",
+    cat: "ประกาศเตือนภัย",
+    body: "หลีกเลี่ยงการแช่น้ำนานโดยไม่จำเป็น สวมรองเท้าบู๊ตเมื่อต้องลุยน้ำ ล้างเท้าด้วยน้ำสะอาดและเช็ดให้แห้ง หากมีบาดแผลหรือมีไข้ควรไปพบแพทย์",
+  },
+  {
+    title: "ชุมชนร่วมแรงล้างบ้านและซ่อมถนน หลังน้ำลดในหลายพื้นที่",
+    source: "เครือข่ายอาสาปันใจ",
+    time: "3 วันที่แล้ว",
+    cat: "การช่วยเหลือ",
+    body: "ชาวบ้านและอาสาสมัครช่วยกันขนโคลน ล้างบ้าน และซ่อมแซมถนนในชุมชน ขณะที่หน่วยงานท้องถิ่นเตรียมแจกวัสดุทำความสะอาดและสำรวจความเสียหายเพื่อประสานความช่วยเหลือ",
   },
 ];
+
+function NewsThumb({ cat, seed, className }: { cat: NewsCat; seed: number; className?: string }) {
+  const o = (seed % 4) * 5; // ขยับองค์ประกอบเล็กน้อย ให้ข่าวหมวดเดียวกันไม่หน้าตาเหมือนกันเป๊ะ
+  let scene: ReactNode;
+  switch (cat) {
+    case "น้ำท่วม":
+      scene = (
+        <>
+          <rect width="160" height="120" fill="#cfe3ee" />
+          <ellipse cx={46 + o} cy="26" rx="26" ry="8" fill="#fff" opacity=".75" />
+          <ellipse cx={118 - o} cy="38" rx="22" ry="6" fill="#fff" opacity=".6" />
+          <g fill="#8d7f6c">
+            <path d="M14 66V46l15-11 15 11v20z" />
+            <path d="M100 66V50l13-10 13 10v16z" />
+          </g>
+          <path d="M0 64h160v56H0z" fill="#b48a55" />
+          <path d="M0 76q10-6 20 0t20 0 20 0 20 0 20 0 20 0 20 0 20 0v44H0z" fill="#a37641" />
+          <path d="M0 94q10-6 20 0t20 0 20 0 20 0 20 0 20 0 20 0 20 0v26H0z" fill="#8c6232" />
+        </>
+      );
+      break;
+    case "แผ่นดินไหว":
+      scene = (
+        <>
+          <rect width="160" height="120" fill="#f1e4d1" />
+          <circle cx={118 - o} cy="30" r="8" fill="none" stroke="#c4673a" strokeWidth="2.5" />
+          <circle cx={118 - o} cy="30" r="16" fill="none" stroke="#c4673a" strokeWidth="2" opacity=".6" />
+          <circle cx={118 - o} cy="30" r="25" fill="none" stroke="#c4673a" strokeWidth="1.6" opacity=".35" />
+          <path d="M0 80h160v40H0z" fill="#b99a76" />
+          <g fill="#8b775f">
+            <rect x="20" y="42" width="28" height="38" />
+            <path d="M62 80V56l18-8 8 32z" />
+          </g>
+          <g fill="#f1e4d1">
+            <rect x="26" y="50" width="6" height="7" />
+            <rect x="36" y="50" width="6" height="7" />
+            <rect x="26" y="64" width="6" height="7" />
+            <rect x="36" y="64" width="6" height="7" />
+          </g>
+          <path
+            d="M96 80l-6 12 9 8-8 12 6 8"
+            fill="none"
+            stroke="#4a3722"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+      break;
+    case "พายุ":
+      scene = (
+        <>
+          <rect width="160" height="120" fill="#55607a" />
+          <g fill="#8a93a8">
+            <ellipse cx={42 + o} cy="32" rx="32" ry="13" />
+            <ellipse cx={92 + o / 2} cy="26" rx="38" ry="15" />
+            <ellipse cx="128" cy="40" rx="26" ry="11" />
+          </g>
+          <path d="M86 42l-12 24h11l-9 26 22-32H87l9-18z" fill="#ffd84a" />
+          <path
+            d="M30 64l-5 14M48 70l-5 14M66 62l-5 14M110 64l-5 14M128 72l-5 14M146 62l-5 14"
+            stroke="#cfe0f5"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            opacity=".8"
+          />
+          <path d="M0 104h160v16H0z" fill="#3b4457" />
+        </>
+      );
+      break;
+    case "ดินถล่ม":
+      scene = (
+        <>
+          <rect width="160" height="120" fill="#dfe8cf" />
+          <circle cx={128 - o} cy="26" r="10" fill="#fff6c9" />
+          <path d="M0 46L160 100v20H0z" fill="#7f9c5c" />
+          <path d={`M${54 + o} 56l34 14-14 24-36-12z`} fill="#9b6a42" />
+          <g fill="#7b6a58">
+            <circle cx={86 + o} cy="82" r="5" />
+            <circle cx={100 + o} cy="92" r="4" />
+            <circle cx={72 + o} cy="94" r="3.4" />
+          </g>
+          <g fill="#4b7a3d">
+            <path d="M16 74l7-16 7 16z" />
+            <path d="M30 80l6-14 6 14z" />
+            <path d="M128 104l7-16 7 16z" />
+          </g>
+        </>
+      );
+      break;
+    case "ประกาศเตือนภัย":
+      scene = (
+        <>
+          <rect width="160" height="120" fill="#fff0b8" />
+          <circle cx="80" cy="64" r="52" fill="#ffe27a" opacity=".6" />
+          <circle cx="80" cy="64" r="36" fill="#ffd54a" opacity=".7" />
+          <path d="M80 26l34 60H46z" fill="#facc15" stroke="#785300" strokeWidth="4.5" strokeLinejoin="round" />
+          <rect x="77.5" y="46" width="5" height="22" rx="2.5" fill="#785300" />
+          <circle cx="80" cy="76" r="3.4" fill="#785300" />
+        </>
+      );
+      break;
+    default:
+      scene = (
+        <>
+          <rect width="160" height="120" fill="#d9efe3" />
+          <path d="M0 88h160v32H0z" fill="#a8d5be" />
+          <circle cx={34 + o / 2} cy="54" r="8" fill="#3f8f6c" />
+          <path d="M22 88V76a12 12 0 0 1 24 0v12z" fill="#3f8f6c" />
+          <circle cx={126 - o / 2} cy="54" r="8" fill="#2f7a5a" />
+          <path d="M114 88V76a12 12 0 0 1 24 0v12z" fill="#2f7a5a" />
+          <rect x="54" y="42" width="52" height="46" rx="6" fill="#e6b565" />
+          <path d="M54 58h52" stroke="#b9843a" strokeWidth="3" />
+          <path d="M80 82s-13-7.5-13-15a7 7 0 0 1 13-3.5A7 7 0 0 1 93 67c0 7.5-13 15-13 15z" fill="#e0524a" />
+        </>
+      );
+  }
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 160 120"
+      preserveAspectRatio="xMidYMid slice"
+      role="img"
+      aria-label="ภาพประกอบข่าวจำลอง"
+    >
+      {scene}
+    </svg>
+  );
+}
+function NewsMedia({ item, index, className = "" }: { item: NewsItem; index: number; className?: string }) {
+  if (item.photo !== undefined) {
+    return (
+      <img
+        className={className}
+        src={`${import.meta.env.BASE_URL}relief-${item.photo}.jpg`}
+        alt="ภาพประกอบข่าวจำลอง"
+      />
+    );
+  }
+  return <NewsThumb cat={item.cat} seed={index} className={`news-thumb ${className}`.trim()} />;
+}
 const labels = [
   ["แม่ฮ่องสอน", 59, 100],
   ["เชียงใหม่", 112, 165],
@@ -465,33 +840,19 @@ function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [routing, setRouting] = useState(false);
   const [filter, setFilter] = useState("ทั้งหมด");
-  const [org, setOrg] = useState(0);
-  const [donationMode, setDonationMode] = useState(0);
-  const donationScrollRef = useRef<HTMLDivElement>(null);
-  const donationDragRef = useRef<{ pointerId: number; y: number } | null>(null);
-  const [items, setItems] = useState(["เสื้อผ้า"]);
-  const [day, setDay] = useState("10 ธ.ค. 2569 • 10:00 - 12:00 น.");
+  const [centerId, setCenterId] = useState<number | null>(null);
+  const [raised, setRaised] = useState(() => centers.map((c) => c.raised));
+  const [donors, setDonors] = useState(() => centers.map((c) => c.donors));
+  const lastCenterRef = useRef<number | null>(null);
   const [amountInput, setAmountInput] = useState("300");
   const amount = Number(amountInput);
-  const validAmount = /^[0-9]+$/.test(amountInput) && Number.isSafeInteger(amount) && amount > 0;
-  const formattedAmount = validAmount ? amount.toLocaleString("th-TH") : "";
+  const validAmount =
+    /^[0-9]+$/.test(amountInput) && Number.isSafeInteger(amount) && amount > 0 && amount <= maxDonation;
+  const formattedAmount = validAmount ? money(amount) : "";
   const [total, setTotal] = useState(1500);
-  const [boxes, setBoxes] = useState(3);
   const [history, setHistory] = useState([
-    {
-      org: foundation[0],
-      date: "2 ธ.ค. 2569",
-      detail: "เสื้อผ้าและอาหารแห้ง · 3 กล่อง",
-      status: "รถเข้ารับสิ่งของแล้ว",
-      item: true,
-    },
-    {
-      org: foundation[1],
-      date: "25 พ.ย. 2569",
-      detail: "บริจาคเงิน · 1,500 บาท",
-      status: "บริจาคสำเร็จ",
-      item: false,
-    },
+    { org: centers[0].name, date: "2 ธ.ค. 2569", amount: 500, status: "บริจาคสำเร็จ" },
+    { org: centers[1].name, date: "25 พ.ย. 2569", amount: 1000, status: "บริจาคสำเร็จ" },
   ]);
   const [name, setName] = useState("สมชาย ใจดี");
   const [address, setAddress] = useState("แขวงลาดยาว เขตจตุจักร กรุงเทพมหานคร");
@@ -781,6 +1142,7 @@ function App() {
 
   function go(next: number) {
     setScreen(next);
+    setCenterId(null);
     setModal(null);
     setChatOpen(false);
     if (next === 0) setSignup(false);
@@ -835,31 +1197,19 @@ function App() {
     setRouting(false);
   }
   function donate() {
-    if (donationMode === 0 && !validAmount) return;
-    if (donationMode === 1 && !items.length) {
-      setModal({ title: "กรุณาเลือกสิ่งของ", body: <p>เลือกสิ่งของที่ต้องการบริจาคอย่างน้อยหนึ่งรายการ</p> });
-      return;
-    }
-    const item = donationMode === 1;
-    if (item) setBoxes(boxes + 1);
-    else setTotal(total + amount);
-    setHistory([
-      {
-        org: foundation[org],
-        date: item ? day.split(" • ")[0] : "8 ธ.ค. 2569",
-        detail: item ? items.join(" · ") + " · 1 กล่อง" : `บริจาคเงิน · ${formattedAmount} บาท`,
-        status: item ? "รอรถเข้ารับสิ่งของ" : "บริจาคสำเร็จ",
-        item,
-      },
-      ...history,
-    ]);
+    if (centerId === null || !validAmount) return;
+    const c = centers[centerId];
+    const date = new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" });
+    setRaised((all) => all.map((v, i) => (i === centerId ? v + amount : v)));
+    setDonors((all) => all.map((v, i) => (i === centerId ? v + 1 : v)));
+    setTotal((t) => t + amount);
+    setHistory((all) => [{ org: c.name, date, amount, status: "บริจาคสำเร็จ" }, ...all]);
     setModal({
-      title: item ? "นัดรับสิ่งของเรียบร้อย" : "ขอบคุณที่ร่วมบริจาค",
+      title: "ขอบคุณที่ร่วมบริจาค",
       body: (
         <>
           <p>
-            {foundation[org]}
-            {item ? ` จะเข้ารับสิ่งของวันที่ ${day}` : ` ได้รับยอดบริจาคตัวอย่าง ${formattedAmount} บาท`}
+            {c.name} ได้รับยอดบริจาคตัวอย่าง {formattedAmount} บาท
           </p>
           <button className="primary" onClick={() => go(4)}>
             ดูประวัติการบริจาค
@@ -868,6 +1218,18 @@ function App() {
       ),
     });
   }
+  // หลังกลับจากรายละเอียดศูนย์ ให้โฟกัสกลับไปที่การ์ดที่เพิ่งเปิด
+  useEffect(() => {
+    if (centerId === null && lastCenterRef.current !== null) {
+      document.getElementById(`center-${lastCenterRef.current}`)?.focus();
+    }
+    lastCenterRef.current = centerId;
+  }, [centerId]);
+  const totalRaised = raised.reduce((sum, v) => sum + v, 0);
+  const totalDonors = donors.reduce((sum, v) => sum + v, 0);
+  const center = centerId === null ? null : centers[centerId];
+  const centerPct = center ? Math.min(100, Math.round((raised[center.id] / center.goal) * 100)) : 0;
+  const myGift = center ? history.find((h) => h.org === center.name) : undefined;
   const risks = useMemo(() => provinceInfo.map((p) => riskFor(p.name, disaster)), [disaster]);
   const pickRef = useRef(pickProvince);
   useLayoutEffect(() => {
@@ -1496,7 +1858,7 @@ function App() {
                   <>
                     {header("ข่าวสารภัยพิบัติ", "ติดตามข่าวและประกาศจากหน่วยงาน")}
                     <div className="filter-row">
-                      {["ทั้งหมด", "น้ำท่วม", "แผ่นดินไหว", "ประกาศเตือนภัย"].map((f) => (
+                      {["ทั้งหมด", ...newsCats].map((f) => (
                         <button
                           key={f}
                           className={filter === f ? "active" : ""}
@@ -1507,24 +1869,25 @@ function App() {
                         </button>
                       ))}
                     </div>
-                    <div className="scroller news-list">
+                    <div className="scroller news-list" key={filter}>
                       {news.map(
                         (n, i) =>
                           (filter === "ทั้งหมด" || filter === n.cat) && (
                             <button
-                              className={`news-card news-${i}`}
+                              className={`news-card cat-${catClass[n.cat]}`}
                               key={n.title}
                               onClick={() =>
                                 setModal({
                                   title: n.title,
                                   body: (
                                     <>
-                                      <img
-                                        className="article-image"
-                                        src={`${import.meta.env.BASE_URL}relief-${i}.jpg`}
-                                        alt="ภาพประกอบข่าวจำลอง"
-                                      />
-                                      <span className="source">{n.source}</span>
+                                      <NewsMedia item={n} index={i} className="article-image" />
+                                      <div className="article-meta">
+                                        <span className="source">{n.source}</span>
+                                        <small>
+                                          {n.time} · {n.cat}
+                                        </small>
+                                      </div>
                                       <p>{n.body}</p>
                                       <small>ข่าวตัวอย่างเพื่อสาธิตหน้าจอ</small>
                                     </>
@@ -1532,13 +1895,13 @@ function App() {
                                 })
                               }
                             >
-                              <img src={`${import.meta.env.BASE_URL}relief-${i}.jpg`} alt="ภาพประกอบข่าวจำลอง" />
+                              <NewsMedia item={n} index={i} />
                               <div>
                                 <span className="source">{n.source}</span>
                                 <h3>{n.title}</h3>
                                 <small>
                                   <Icon name="clock" size={12} />
-                                  {n.time}
+                                  {n.time} · {n.cat}
                                 </small>
                               </div>
                             </button>
@@ -1547,176 +1910,231 @@ function App() {
                     </div>
                   </>
                 )}
-                {screen === 3 && (
+                {screen === 3 && !center && (
                   <div
-                    ref={donationScrollRef}
                     className="scroller donation-screen overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-ink)]"
                     role="region"
-                    aria-label="บริจาคและนัดรับ"
+                    aria-label="ศูนย์รับบริจาคใกล้ตำแหน่งของคุณ"
                     tabIndex={0}
                   >
-                    {header("บริจาคและนัดรับ", "ส่งต่อความช่วยเหลือผ่านมูลนิธิใกล้คุณ")}
-                    <DonationMap org={org} onSelectOrg={setOrg} />
-
-                    <section className="sheet donation-sheet">
-                      <div
-                        className="flex h-6 cursor-grab select-none items-center justify-center active:cursor-grabbing"
-                        aria-hidden="true"
-                        onPointerDown={(event) => {
-                          const scroller = donationScrollRef.current;
-                          if (
-                            !scroller || event.pointerType !== "mouse" || event.button !== 0 ||
-                            scroller.scrollHeight <= scroller.clientHeight
-                          ) return;
-                          event.currentTarget.setPointerCapture(event.pointerId);
-                          donationDragRef.current = { pointerId: event.pointerId, y: event.clientY };
-                        }}
-                        onPointerMove={(event) => {
-                          const scroller = donationScrollRef.current;
-                          const drag = donationDragRef.current;
-                          if (scroller && drag?.pointerId === event.pointerId) {
-                            scroller.scrollTop += drag.y - event.clientY;
-                            drag.y = event.clientY;
-                          }
-                        }}
-                        onLostPointerCapture={(event) => {
-                          if (donationDragRef.current?.pointerId === event.pointerId) {
-                            donationDragRef.current = null;
-                          }
-                        }}
+                    {header("ศูนย์รับบริจาค", "ใกล้ตำแหน่งของคุณ")}
+                    <div className="donation-body">
+                      <div className="near-you">
+                        <span className="near-icon">
+                          <Icon name="locate" size={16} />
+                        </span>
+                        <div>
+                          <small>ตำแหน่งของคุณ</small>
+                          <strong>{address}</strong>
+                        </div>
+                      </div>
+                      <section className="raised-card" aria-label="ยอดบริจาครวมทุกศูนย์">
+                        <span className="raised-label">ยอดบริจาครวมทุกศูนย์</span>
+                        <strong className="raised-total">
+                          <CountUp value={totalRaised} /> <small>บาท</small>
+                        </strong>
+                        <p>
+                          จากผู้ร่วมบริจาค {money(totalDonors)} คน · {centers.length} ศูนย์
+                        </p>
+                      </section>
+                      <p className="money-note">
+                        <Icon name="info" size={14} />
+                        <span>ทุกศูนย์รับบริจาคเป็นเงินเท่านั้น ไม่รับสิ่งของ</span>
+                      </p>
+                      <div className="list-head">
+                        <h3>ศูนย์รับบริจาคใกล้คุณ</h3>
+                        <span>เรียงจากใกล้ไปไกล</span>
+                      </div>
+                      <ol className="center-list">
+                        {nearestCenters.map((c, rank) => (
+                          <li key={c.id}>
+                            <button
+                              type="button"
+                              id={`center-${c.id}`}
+                              className="center-card"
+                              onClick={() => setCenterId(c.id)}
+                            >
+                              <span className="center-rank" aria-hidden="true">
+                                {rank + 1}
+                              </span>
+                              <span className="center-main">
+                                <strong>{c.name}</strong>
+                                <small>
+                                  <Icon name="pin" size={12} />
+                                  เขต{c.district} · ห่างจากคุณ {c.distance} กม.
+                                  {rank === 0 && <em className="nearest">ใกล้ที่สุด</em>}
+                                </small>
+                                <span className="meter" aria-hidden="true">
+                                  <i style={{ width: `${Math.min(100, (raised[c.id] / c.goal) * 100)}%` }} />
+                                </span>
+                                <span className="center-raised">
+                                  รับบริจาคแล้ว <b>{money(raised[c.id])}</b> บาท
+                                </span>
+                              </span>
+                              <Icon name="right" size={16} />
+                            </button>
+                          </li>
+                        ))}
+                      </ol>
+                      <p className="demo-note">ศูนย์รับบริจาค ที่อยู่ ระยะทาง และยอดเงินเป็นข้อมูลจำลองเพื่อสาธิตหน้าจอ</p>
+                    </div>
+                  </div>
+                )}
+                {screen === 3 && center && (
+                  <div
+                    key={center.id}
+                    className="scroller donation-screen overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-ink)]"
+                    role="region"
+                    aria-label={`รายละเอียด ${center.name}`}
+                    tabIndex={0}
+                  >
+                    <div className="detail-bar">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="กลับไปรายการศูนย์รับบริจาค"
+                        onClick={() => setCenterId(null)}
+                        autoFocus
                       >
-                        <span className="h-1 w-[34px] rounded-full bg-[var(--muted)] opacity-40" />
+                        <Icon name="back" size={18} />
+                      </button>
+                      <span>รายละเอียดศูนย์รับบริจาค</span>
+                    </div>
+                    <div className="donation-body">
+                      <div className="center-hero">
+                        <span className="org-badge">
+                          <Icon name="heart" size={12} />
+                          มูลนิธิ
+                        </span>
+                        <h3>{center.name}</h3>
+                        <p>
+                          <Icon name="pin" size={13} />
+                          {center.address}
+                        </p>
+                        <div className="info-chips">
+                          <span>
+                            <Icon name="locate" size={12} />
+                            ห่างจากคุณ {center.distance} กม.
+                          </span>
+                          <span>
+                            <Icon name="clock" size={12} />
+                            {center.hours}
+                          </span>
+                        </div>
                       </div>
-
-                      <h4 className="step-title">1. เลือกมูลนิธิ</h4>
-                      <div className="org-cards" role="group" aria-label="เลือกมูลนิธิ">
-                        {foundation.map((f, i) => (
-                          <button
-                            key={f}
-                            className={`org-card ${org === i ? "active" : ""}`}
-                            aria-pressed={org === i}
-                            onClick={() => setOrg(i)}
-                          >
-                            <Icon name="heart" size={16} />
-                            <span>{f}</span>
-                          </button>
-                        ))}
-                      </div>
-
-                      <h4 className="step-title">2. เลือกวิธีบริจาค</h4>
-                      <div className="segmented">
-                        {["บริจาคเงิน", "บริจาคสิ่งของ"].map((m, i) => (
-                          <button
-                            key={m}
-                            className={i === donationMode ? "active" : ""}
-                            aria-pressed={i === donationMode}
-                            onClick={() => setDonationMode(i)}
-                          >
-                            {m}
-                          </button>
-                        ))}
-                      </div>
-
-                      <h4 className="step-title">3. รายละเอียด</h4>
-                      {donationMode === 1 ? (
-                        <>
-                          <p className="amount-note">
-                            รถของ{foundation[org]} จะเข้ารับสิ่งของถึงบ้านคุณ
-                          </p>
-                          <div className="checks" role="group" aria-label="สิ่งของที่ต้องการบริจาค">
-                            {["เสื้อผ้า", "อาหารแห้ง", "น้ำดื่ม"].map((item) => (
-                              <label key={item} className={items.includes(item) ? "checked" : ""}>
-                                <input
-                                  type="checkbox"
-                                  checked={items.includes(item)}
-                                  onChange={() =>
-                                    setItems(
-                                      items.includes(item)
-                                        ? items.filter((x) => x !== item)
-                                        : [...items, item],
-                                    )
-                                  }
-                                />
-                                {item}
-                              </label>
-                            ))}
-                          </div>
-                          <label className="schedule-label">
-                            วันที่รถเข้ารับสิ่งของ
-                            <div className="schedule">
-                              <Icon name="calendar" size={18} />
-                              <select value={day} onChange={(e) => setDay(e.target.value)}>
-                                {[
-                                  "10 ธ.ค. 2569 • 10:00 - 12:00 น.",
-                                  "11 ธ.ค. 2569 • 13:00 - 15:00 น.",
-                                  "12 ธ.ค. 2569 • 09:00 - 11:00 น.",
-                                ].map((d) => (
-                                  <option key={d}>{d}</option>
-                                ))}
-                              </select>
-                              <Icon name="down" size={14} />
-                            </div>
-                          </label>
-                        </>
-                      ) : (
-                        <>
-                          <p className="amount-note">เลือกยอดบริจาคตัวอย่าง ไม่มีการชำระเงินจริง</p>
-                          <div className="checks amounts" role="group" aria-label="ยอดบริจาคที่แนะนำ">
-                            {[100, 300, 500, 1000].map((a) => (
-                              <button
-                                key={a}
-                                className={validAmount && a === amount ? "checked" : ""}
-                                aria-pressed={validAmount && a === amount}
-                                onClick={() => setAmountInput(String(a))}
-                              >
-                                {a.toLocaleString("th-TH")} บาท
-                              </button>
-                            ))}
-                          </div>
-                          <label className="amount-label" htmlFor="donation-amount">
-                            หรือระบุจำนวนเงินเอง
-                          </label>
-                          <div className="field amount-field">
-                            <input
-                              id="donation-amount"
-                              inputMode="numeric"
-                              value={amountInput}
-                              placeholder="กรอกจำนวนเงิน"
-                              aria-invalid={amountInput !== "" && !validAmount}
-                              aria-describedby={!validAmount ? "amount-help" : undefined}
-                              onChange={(e) =>
-                                setAmountInput(
-                                  e.target.value.replace(/[๐-๙]/g, (digit) =>
-                                    String(digit.charCodeAt(0) - 0x0e50),
-                                  ),
-                                )
-                              }
-                            />
-                            <span>บาท</span>
-                          </div>
-                          {!validAmount && (
-                            <p className="amount-note" id="amount-help">
-                              กรุณากรอกจำนวนเต็มตั้งแต่ 1 บาทขึ้นไป
-                            </p>
-                          )}
-                        </>
-                      )}
-
-                      <div className="donate-bar">
-                        <button
-                          className="primary"
-                          onClick={donate}
-                          disabled={donationMode === 0 && !validAmount}
+                      <section className="raised-card" aria-label="ยอดบริจาครวมของศูนย์นี้">
+                        <span className="raised-label">ยอดบริจาครวมของศูนย์นี้</span>
+                        <strong className="raised-total">
+                          <CountUp value={raised[center.id]} /> <small>บาท</small>
+                        </strong>
+                        <span
+                          className="meter"
+                          role="progressbar"
+                          aria-label="ความคืบหน้าเทียบกับเป้าหมาย"
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={centerPct}
                         >
-                          <Icon name={donationMode ? "calendar" : "heart"} size={17} />
-                          {donationMode
-                            ? "ยืนยันนัดรับสิ่งของ"
-                            : validAmount
-                              ? `ยืนยันบริจาค ${formattedAmount} บาท`
-                              : "ยืนยันยอดบริจาค"}
-                        </button>
-                      </div>
-                    </section>
+                          <i style={{ width: `${centerPct}%` }} />
+                        </span>
+                        <span className="raised-meta">
+                          <span>
+                            เป้าหมาย {money(center.goal)} บาท ({centerPct}%)
+                          </span>
+                          <span>ผู้ร่วมบริจาค {money(donors[center.id])} คน</span>
+                        </span>
+                      </section>
+                      <section className="info-block">
+                        <h4>เกี่ยวกับมูลนิธิ</h4>
+                        <p>{center.about}</p>
+                      </section>
+                      <section className="info-block">
+                        <h4>เงินบริจาคนำไปใช้</h4>
+                        <ul className="uses">
+                          {center.uses.map((u) => (
+                            <li key={u}>
+                              <Icon name="check" size={13} />
+                              {u}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                      <section className="info-block">
+                        <h4>ผู้ร่วมบริจาคล่าสุด</h4>
+                        <ul className="donor-list">
+                          {myGift && (
+                            <li className="mine">
+                              <span>คุณ</span>
+                              <b>{money(myGift.amount)} บาท</b>
+                              <small>{myGift.date}</small>
+                            </li>
+                          )}
+                          {[0, 1, 2].map((k) => {
+                            const d = recentDonors[(center.id + k) % recentDonors.length];
+                            return (
+                              <li key={k}>
+                                <span>{d.who}</span>
+                                <b>{money(d.amount)} บาท</b>
+                                <small>{d.time}</small>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </section>
+                      <section className="donate-panel" aria-label="บริจาคเงินให้ศูนย์นี้">
+                        <h4>บริจาคเงินให้ศูนย์นี้</h4>
+                        <p className="money-note">
+                          <Icon name="info" size={14} />
+                          <span>ศูนย์นี้รับบริจาคเป็นเงินเท่านั้น ไม่รับสิ่งของ และต้นแบบนี้ไม่มีการชำระเงินจริง</span>
+                        </p>
+                        <div className="checks amounts" role="group" aria-label="ยอดบริจาคที่แนะนำ">
+                          {[100, 300, 500, 1000].map((a) => (
+                            <button
+                              key={a}
+                              type="button"
+                              className={validAmount && a === amount ? "checked" : ""}
+                              aria-pressed={validAmount && a === amount}
+                              onClick={() => setAmountInput(String(a))}
+                            >
+                              {money(a)} บาท
+                            </button>
+                          ))}
+                        </div>
+                        <label className="amount-label" htmlFor="donation-amount">
+                          หรือระบุจำนวนเงินเอง
+                        </label>
+                        <div className="field amount-field">
+                          <input
+                            id="donation-amount"
+                            inputMode="numeric"
+                            maxLength={9}
+                            value={amountInput}
+                            placeholder="กรอกจำนวนเงิน"
+                            aria-invalid={amountInput !== "" && !validAmount}
+                            aria-describedby={!validAmount ? "amount-help" : undefined}
+                            onChange={(e) =>
+                              setAmountInput(
+                                e.target.value.replace(/[๐-๙]/g, (digit) =>
+                                  String(digit.charCodeAt(0) - 0x0e50),
+                                ),
+                              )
+                            }
+                          />
+                          <span>บาท</span>
+                        </div>
+                        {!validAmount && (
+                          <p className="amount-note" id="amount-help">
+                            กรุณากรอกจำนวนเต็มตั้งแต่ 1 ถึง {money(maxDonation)} บาท
+                          </p>
+                        )}
+                      </section>
+                    </div>
+                    <div className="donate-bar">
+                      <button className="primary" onClick={donate} disabled={!validAmount}>
+                        <Icon name="heart" size={17} />
+                        {validAmount ? `ยืนยันบริจาค ${formattedAmount} บาท` : "ยืนยันยอดบริจาค"}
+                      </button>
+                    </div>
                   </div>
                 )}
                 {screen === 4 && (
@@ -1756,10 +2174,10 @@ function App() {
                           </strong>
                         </div>
                         <div>
-                          <Icon name="box" size={18} />
-                          <span>สิ่งของที่บริจาคแล้ว</span>
+                          <Icon name="check" size={18} />
+                          <span>จำนวนครั้งที่บริจาค</span>
                           <strong>
-                            <CountUp value={boxes} /> <small>กล่อง</small>
+                            <CountUp value={history.length} /> <small>ครั้ง</small>
                           </strong>
                         </div>
                       </div>
@@ -1768,14 +2186,14 @@ function App() {
                         {history.map((h, i) => (
                           <div
                             className="history-card"
-                            key={`${h.org}|${h.date}|${h.detail}|${history.slice(i + 1).filter((x) => x.org === h.org && x.date === h.date && x.detail === h.detail).length}`}
+                            key={`${h.org}|${h.date}|${h.amount}|${history.slice(i + 1).filter((x) => x.org === h.org && x.date === h.date && x.amount === h.amount).length}`}
                           >
                             <div className="history-icon">
-                              <Icon name={h.item ? "box" : "heart"} size={16} />
+                              <Icon name="heart" size={16} />
                             </div>
                             <div>
                               <strong>{h.org}</strong>
-                              <p>{h.detail}</p>
+                              <p>บริจาคเงิน · {money(h.amount)} บาท</p>
                               <small>{h.date}</small>
                               <span className="history-status">{h.status}</span>
                             </div>
@@ -1812,11 +2230,11 @@ function App() {
                               }),
                           },
                           {
-                            title: "ที่อยู่สำหรับเข้ารับสิ่งของ",
+                            title: "ที่อยู่และตำแหน่งของฉัน",
                             icon: "pin",
                             action: () =>
                               setModal({
-                                title: "ที่อยู่สำหรับเข้ารับสิ่งของ",
+                                title: "ที่อยู่และตำแหน่งของฉัน",
                                 body: (
                                   <form
                                     onSubmit={(e) => {
@@ -1958,9 +2376,9 @@ const chatExamples = [
   },
   {
     question: "บริจาคอย่างไร",
-    topic: /บริจาค|นัดรับ/,
+    topic: /บริจาค/,
     reply:
-      "ไปที่เมนู «บริจาค» แล้วเลือกมูลนิธิ จากนั้นเลือกบริจาคเงินหรือนัดรับสิ่งของได้ค่ะ ไม่มีการชำระเงินจริงหรือส่งคำขอนัดรับในต้นแบบนี้",
+      "ไปที่เมนู «บริจาค» จะเห็นศูนย์รับบริจาคใกล้ตำแหน่งของคุณเรียงจากใกล้ไปไกล แตะศูนย์ที่ต้องการเพื่อดูรายละเอียดและยอดบริจาครวม แล้วระบุจำนวนเงินได้เลยค่ะ ทุกศูนย์รับบริจาคเป็นเงินเท่านั้น และต้นแบบนี้ไม่มีการชำระเงินจริง",
   },
 ];
 
@@ -2077,99 +2495,4 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
   );
 }
 
-const donationMapZooms = [1, 1.25, 1.5, 2];
-const donationMapLocation = { x: 195, y: 96 };
-
-function DonationMap({ org, onSelectOrg }: { org: number; onSelectOrg: (org: number) => void }) {
-  const [level, setLevel] = useState(0);
-  const zoom = donationMapZooms[level];
-  const width = 350 / zoom;
-  const height = 145 / zoom;
-  const x = (350 - width) / 2;
-  const y = (145 - height) / 2;
-
-  return (
-    <div className="donation-map">
-      <div className="absolute top-1/2 aspect-[350/145] w-full -translate-y-1/2">
-        <StreetMap org={org} viewBox={`${x} ${y} ${width} ${height}`} />
-        <span
-          className="donation-you"
-          style={{
-            left: `${((donationMapLocation.x - x) / width) * 100}%`,
-            top: `${((donationMapLocation.y - y) / height) * 100}%`,
-          }}
-        >
-          <i />
-          ตำแหน่งของคุณ
-        </span>
-      </div>
-      {foundation.map((name, index) => (
-        <button
-          key={name}
-          type="button"
-          className={`org-pin ${index === 0 ? "org-zero" : "org-one"} ${org === index ? "active" : ""}`}
-          onClick={() => onSelectOrg(index)}
-          aria-pressed={org === index}
-        >
-          <Icon name="heart" size={13} />
-          {name}
-        </button>
-      ))}
-      <div
-        role="group"
-        aria-label="ปรับการซูมแผนที่บริจาค"
-        className="absolute bottom-2 left-2 flex gap-0.5 rounded-lg bg-[var(--surface)] p-0.5 shadow-sm"
-      >
-        {[
-          { direction: 1, icon: "plus", label: "ซูมเข้าแผนที่บริจาค" },
-          { direction: -1, icon: "minus", label: "ซูมออกแผนที่บริจาค" },
-        ].map(({ direction, icon, label }) => (
-          <button
-            key={icon}
-            type="button"
-            aria-label={label}
-            disabled={level + direction < 0 || level + direction >= donationMapZooms.length}
-            onClick={() =>
-              setLevel((value) => Math.min(donationMapZooms.length - 1, Math.max(0, value + direction)))
-            }
-            className="grid size-8 place-items-center rounded-md hover:bg-[var(--pale)] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
-          >
-            <Icon name={icon} size={15} />
-          </button>
-        ))}
-        <span className="sr-only" aria-live="polite">{`ซูม ${zoom * 100}%`}</span>
-      </div>
-    </div>
-  );
-}
-
-function StreetMap({ org, viewBox }: { org: number; viewBox: string }) {
-  return (
-    <svg className="block size-full" viewBox={viewBox} aria-hidden="true">
-      <rect width="350" height="145" fill="var(--map-land)" />
-      <path
-        d="M0 8 58 25 90 1h68l-29 35-27 12-29 35-29 62H0ZM267 0h83v56l-65-8-34-23Z"
-        fill="#dce5ca"
-      />
-      <g fill="none" stroke="#fffaf0" strokeWidth="5">
-        <path d="m-10 117 87-39 49-11 54-55 33-15M-10 34l95 15 82 43 96 7 95 35M10 154l68-76L130-5M100 150l32-42 47-14 59-62 21-36M190 150l-9-47 50-38 61-3 69-22M237 149l1-56 30-42 70-20M316 147l-25-44 22-44 20-65M0 69l71-9 51-16 59 3 54-34 76-12" />
-      </g>
-      <path
-        d="M-12 91c49-18 67 15 102 25s52-13 99-9 125 37 172 7"
-        fill="none"
-        stroke="#b2d9e4"
-        strokeWidth="7"
-      />
-      <path
-        d={org === 0 ? "M75 53 103 65 133 83 151 95 195 96" : "M275 51 246 64 231 83 219 96 195 96"}
-        fill="none"
-        stroke="#986400"
-        strokeWidth="3.5"
-        strokeDasharray="4 5"
-        strokeLinecap="round"
-      />
-      <circle cx={donationMapLocation.x} cy={donationMapLocation.y} r="7" fill="#3479ed" stroke="white" strokeWidth="2.5" />
-    </svg>
-  );
-}
 export default App;
