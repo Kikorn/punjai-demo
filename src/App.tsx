@@ -29,6 +29,8 @@ import {
 } from "./WorldMap";
 import punjaiLogo from "./assets/punjai-logo.png";
 import punjaiMascot from "./assets/punjai-mascot.png";
+import punjaiMascotPocket from "./assets/punjai-mascot-pocket.png";
+import punjaiMascotThumbsUp from "./assets/punjai-mascot-thumbsup.png";
 
 const icons: Record<string, ReactNode> = {
   map: (
@@ -187,6 +189,14 @@ const icons: Record<string, ReactNode> = {
       <path d="M10 18h4" />
     </>
   ),
+  qr: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <path d="M14 14h3v3h-3zM18 17h3v4h-4v-3M14 20h1M6.5 6.5h.01M17.5 6.5h.01M6.5 17.5h.01" />
+    </>
+  ),
 };
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   return (
@@ -231,6 +241,101 @@ function Mascot({ size = 40, className = "" }: { size?: number; className?: stri
     />
   );
 }
+function buildQrMatrix(seedStr: string) {
+  const size = 29;
+  const dark = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
+  const reserved = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
+
+  const setCell = (r: number, c: number, isDark: boolean) => {
+    if (r < 0 || r >= size || c < 0 || c >= size) return;
+    dark[r][c] = isDark;
+    reserved[r][c] = true;
+  };
+
+  const drawFinder = (r0: number, c0: number) => {
+    for (let dr = -1; dr <= 7; dr++) {
+      for (let dc = -1; dc <= 7; dc++) {
+        if (dr === -1 || dr === 7 || dc === -1 || dc === 7) {
+          setCell(r0 + dr, c0 + dc, false);
+        } else {
+          const outer = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+          const inner = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+          setCell(r0 + dr, c0 + dc, outer || inner);
+        }
+      }
+    }
+  };
+
+  drawFinder(0, 0);
+  drawFinder(0, size - 7);
+  drawFinder(size - 7, 0);
+
+  for (let dr = -2; dr <= 2; dr++) {
+    for (let dc = -2; dc <= 2; dc++) {
+      setCell(22 + dr, 22 + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+    }
+  }
+
+  for (let i = 8; i <= size - 9; i++) {
+    setCell(6, i, i % 2 === 0);
+    setCell(i, 6, i % 2 === 0);
+  }
+  setCell(size - 8, 8, true);
+
+  for (let r = 12; r <= 16; r++) {
+    for (let c = 12; c <= 16; c++) {
+      setCell(r, c, false);
+    }
+  }
+
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (reserved[r][c]) continue;
+      h += 0x6d2b79f5;
+      let t = Math.imul(h ^ (h >>> 15), 1 | h);
+      t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+      const val = ((t ^ (t >>> 14)) >>> 0) % 100;
+      dark[r][c] = val < 52;
+    }
+  }
+
+  let path = "";
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      if (dark[r][c]) path += `M${c} ${r}h1v1h-1z`;
+    }
+  }
+  return path;
+}
+function DonateQrCode({ seed, size = 176 }: { seed: string; size?: number }) {
+  const path = useMemo(() => buildQrMatrix(seed), [seed]);
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="-2 -2 33 33"
+      role="img"
+      aria-label="QR Code สำหรับการบริจาค"
+      className="qr-svg"
+    >
+      <rect x="-2" y="-2" width="33" height="33" rx="2" fill="#ffffff" />
+      <path d={path} fill="#111827" shapeRendering="crispEdges" />
+      <rect x="11.8" y="11.8" width="5.4" height="5.4" rx="1.2" fill="#ffffff" />
+      <path
+        d="M14.5 16.1s-1.8-1.1-1.8-2.2a1 1 0 0 1 1.8-.6 1 1 0 0 1 1.8.6c0 1.1-1.8 2.2-1.8 2.2z"
+        fill="#facc15"
+        stroke="#785300"
+        strokeWidth="0.35"
+      />
+    </svg>
+  );
+}
 
 const screens = [
   { title: "เข้าสู่ระบบ", detail: "เริ่มต้นใช้งาน", icon: "login" },
@@ -238,6 +343,7 @@ const screens = [
   { title: "ข่าวสารภัยพิบัติ", detail: "ติดตามสถานการณ์", icon: "news" },
   { title: "ศูนย์รับบริจาค", detail: "บริจาคเงินใกล้ตำแหน่งคุณ", icon: "heart" },
   { title: "บัญชีของฉัน", detail: "ดูประวัติการบริจาค", icon: "user" },
+  { title: "หน้าบริจาค", detail: "บริจาคผ่าน QR Code", icon: "qr" },
 ];
 const disasters = ["น้ำท่วม", "แผ่นดินไหว", "พายุ", "ดินถล่ม"];
 const money = (n: number) => n.toLocaleString("th-TH");
@@ -817,7 +923,7 @@ const ProvinceLayer = memo(function ProvinceLayer({
 });
 
 function App() {
-  const [splash, setSplash] = useState<"showing" | "fading" | "done">("showing");
+  const [splash, setSplash] = useState<"pocket" | "thumbs" | "fading" | "done">("pocket");
   const [screen, setScreen] = useState(1);
   const [dark, setDark] = useState(false);
   const [disaster, setDisaster] = useState(0);
@@ -858,6 +964,10 @@ function App() {
   const [routing, setRouting] = useState(false);
   const [filter, setFilter] = useState("ทั้งหมด");
   const [centerId, setCenterId] = useState<number | null>(null);
+  const [donateStep, setDonateStep] = useState<null | "form" | "qr" | "success">(null);
+  const [donateOrigin, setDonateOrigin] = useState<"list" | "detail">("list");
+  const [qrSecondsLeft, setQrSecondsLeft] = useState(5);
+  const [lastDonation, setLastDonation] = useState<{ org: string; amount: number; date: string } | null>(null);
   const [raised, setRaised] = useState(() => centers.map((c) => c.raised));
   const [donors, setDonors] = useState(() => centers.map((c) => c.donors));
   const lastCenterRef = useRef<number | null>(null);
@@ -881,11 +991,15 @@ function App() {
   useEffect(() => {
     if (splash === "done") return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (splash === "showing") {
-      const timer = window.setTimeout(() => setSplash("fading"), reduced ? 220 : 1850);
+    if (splash === "pocket") {
+      const timer = window.setTimeout(() => setSplash("thumbs"), reduced ? 160 : 950);
       return () => window.clearTimeout(timer);
     }
-    const timer = window.setTimeout(() => setSplash("done"), reduced ? 120 : 750);
+    if (splash === "thumbs") {
+      const timer = window.setTimeout(() => setSplash("fading"), reduced ? 180 : 1000);
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setTimeout(() => setSplash("done"), reduced ? 120 : 620);
     return () => window.clearTimeout(timer);
   }, [splash]);
 
@@ -1169,12 +1283,28 @@ function App() {
   }
 
   function go(next: number) {
-    if (splash === "showing") setSplash("fading");
+    if (splash === "pocket" || splash === "thumbs") setSplash("fading");
     setScreen(next);
     setCenterId(null);
+    setDonateStep(null);
     setModal(null);
     setChatOpen(false);
     if (next === 0) setSignup(false);
+  }
+  function openDonateForm(preferredId = nearestCenters[0].id) {
+    if (splash === "pocket" || splash === "thumbs") setSplash("fading");
+    setScreen(3);
+    setCenterId(preferredId);
+    setDonateOrigin("list");
+    setDonateStep("form");
+    setModal(null);
+    setChatOpen(false);
+  }
+  function startQrDonation(origin: "list" | "detail") {
+    if (centerId === null || !validAmount) return;
+    setDonateOrigin(origin);
+    setQrSecondsLeft(5);
+    setDonateStep("qr");
   }
   function selectPin(pin: Pin) {
     setProvince(pin.province);
@@ -1225,28 +1355,43 @@ function App() {
     setSheet(true);
     setRouting(false);
   }
-  function donate() {
-    if (centerId === null || !validAmount) return;
-    const c = centers[centerId];
-    const date = new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" });
-    setRaised((all) => all.map((v, i) => (i === centerId ? v + amount : v)));
-    setDonors((all) => all.map((v, i) => (i === centerId ? v + 1 : v)));
-    setTotal((t) => t + amount);
-    setHistory((all) => [{ org: c.name, date, amount, status: "บริจาคสำเร็จ" }, ...all]);
-    setModal({
-      title: "ขอบคุณที่ร่วมบริจาค",
-      body: (
-        <>
-          <p>
-            {c.name} ได้รับยอดบริจาคตัวอย่าง {formattedAmount} บาท
-          </p>
-          <button className="primary" onClick={() => go(4)}>
-            ดูประวัติการบริจาค
-          </button>
-        </>
-      ),
-    });
-  }
+  useEffect(() => {
+    if (screen !== 3 || donateStep !== "qr" || centerId === null) return;
+    const targetCenterId = centerId;
+    const targetAmount = amount;
+    if (!Number.isSafeInteger(targetAmount) || targetAmount <= 0) return;
+
+    const waitMs = 5000;
+    const startedAt = Date.now();
+    setQrSecondsLeft(5);
+
+    const tickTimer = window.setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      const left = Math.max(1, Math.ceil((waitMs - elapsed) / 1000));
+      setQrSecondsLeft(left);
+    }, 200);
+
+    const doneTimer = window.setTimeout(() => {
+      window.clearInterval(tickTimer);
+      const c = centers.find((item) => item.id === targetCenterId) ?? centers[0];
+      const date = new Date().toLocaleDateString("th-TH", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+      setRaised((all) => all.map((v, i) => (i === c.id ? v + targetAmount : v)));
+      setDonors((all) => all.map((v, i) => (i === c.id ? v + 1 : v)));
+      setTotal((t) => t + targetAmount);
+      setHistory((all) => [{ org: c.name, date, amount: targetAmount, status: "บริจาคสำเร็จ" }, ...all]);
+      setLastDonation({ org: c.name, amount: targetAmount, date });
+      setDonateStep("success");
+    }, waitMs);
+
+    return () => {
+      window.clearTimeout(doneTimer);
+      window.clearInterval(tickTimer);
+    };
+  }, [screen, donateStep, centerId, amount]);
   // หลังกลับจากรายละเอียดศูนย์ ให้โฟกัสกลับไปที่การ์ดที่เพิ่งเปิด
   useEffect(() => {
     if (centerId === null && lastCenterRef.current !== null) {
@@ -1291,6 +1436,50 @@ function App() {
       </div>
     );
   }
+  function renderAmountControls(inputId: string, helpId: string) {
+    return (
+      <>
+        <div className="checks amounts" role="group" aria-label="ยอดบริจาคที่แนะนำ">
+          {[100, 300, 500, 1000].map((a) => (
+            <button
+              key={a}
+              type="button"
+              className={validAmount && a === amount ? "checked" : ""}
+              aria-pressed={validAmount && a === amount}
+              onClick={() => setAmountInput(String(a))}
+            >
+              {money(a)} บาท
+            </button>
+          ))}
+        </div>
+        <label className="amount-label" htmlFor={inputId}>
+          หรือระบุจำนวนเงินเอง
+        </label>
+        <div className="field amount-field">
+          <input
+            id={inputId}
+            inputMode="numeric"
+            maxLength={9}
+            value={amountInput}
+            placeholder="กรอกจำนวนเงิน"
+            aria-invalid={amountInput !== "" && !validAmount}
+            aria-describedby={!validAmount ? helpId : undefined}
+            onChange={(e) =>
+              setAmountInput(
+                e.target.value.replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - 0x0e50)),
+              )
+            }
+          />
+          <span>บาท</span>
+        </div>
+        {!validAmount && (
+          <p className="amount-note" id={helpId}>
+            กรุณากรอกจำนวนเต็มตั้งแต่ 1 ถึง {money(maxDonation)} บาท
+          </p>
+        )}
+      </>
+    );
+  }
   return (
     <div className={`app ${dark ? "dark" : ""}`}>
       <header className="site-head">
@@ -1329,26 +1518,30 @@ function App() {
           </p>
           <div className="flow-label">
             <span>สำรวจแอปปันใจ</span>
-            <span>๕ หน้าจอ</span>
+            <span>๖ หน้าจอ</span>
           </div>
           <div className="flow-list">
-            {screens.map((s, i) => (
-              <button
-                key={s.title}
-                className={`flow ${screen === i ? "current" : ""}`}
-                onClick={() => go(i)}
-                aria-current={screen === i ? "page" : undefined}
-              >
-                <span className="flow-icon">
-                  <Icon name={s.icon} size={18} />
-                </span>
-                <span className="flow-name">{s.title}</span>
-                <small>{s.detail}</small>
-                <span className="flow-end">
-                  <Icon name={screen === i ? "arrow" : "right"} size={16} />
-                </span>
-              </button>
-            ))}
+            {screens.map((s, i) => {
+              const isDonatePage = screen === 3 && donateStep !== null;
+              const isCurrent = i === 5 ? isDonatePage : i === 3 ? screen === 3 && !isDonatePage : screen === i;
+              return (
+                <button
+                  key={s.title}
+                  className={`flow ${isCurrent ? "current" : ""}`}
+                  onClick={() => (i === 5 ? openDonateForm() : go(i))}
+                  aria-current={isCurrent ? "page" : undefined}
+                >
+                  <span className="flow-icon">
+                    <Icon name={s.icon} size={18} />
+                  </span>
+                  <span className="flow-name">{s.title}</span>
+                  <small>{s.detail}</small>
+                  <span className="flow-end">
+                    <Icon name={isCurrent ? "arrow" : "right"} size={16} />
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </section>
         <section className="showcase" aria-label="ตัวอย่างแอปปันใจ">
@@ -1942,7 +2135,7 @@ function App() {
                     </div>
                   </>
                 )}
-                {screen === 3 && !center && (
+                {screen === 3 && !center && !donateStep && (
                   <div
                     className="scroller donation-screen overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-ink)]"
                     role="region"
@@ -1968,6 +2161,15 @@ function App() {
                         <p>
                           จากผู้ร่วมบริจาค {money(totalDonors)} คน · {centers.length} ศูนย์
                         </p>
+                        <button
+                          type="button"
+                          className="raised-donate-cta"
+                          onClick={() => openDonateForm(nearestCenters[0].id)}
+                        >
+                          <Icon name="qr" size={15} />
+                          <span>เปิดหน้าบริจาค · สแกน QR Code</span>
+                          <Icon name="right" size={14} />
+                        </button>
                       </section>
                       <p className="money-note">
                         <Icon name="info" size={14} />
@@ -2012,7 +2214,7 @@ function App() {
                     </div>
                   </div>
                 )}
-                {screen === 3 && center && (
+                {screen === 3 && center && !donateStep && (
                   <div
                     key={center.id}
                     className="scroller donation-screen overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-ink)]"
@@ -2119,53 +2321,218 @@ function App() {
                           <Icon name="info" size={14} />
                           <span>ศูนย์นี้รับบริจาคเป็นเงินเท่านั้น ไม่รับสิ่งของ และต้นแบบนี้ไม่มีการชำระเงินจริง</span>
                         </p>
-                        <div className="checks amounts" role="group" aria-label="ยอดบริจาคที่แนะนำ">
-                          {[100, 300, 500, 1000].map((a) => (
-                            <button
-                              key={a}
-                              type="button"
-                              className={validAmount && a === amount ? "checked" : ""}
-                              aria-pressed={validAmount && a === amount}
-                              onClick={() => setAmountInput(String(a))}
-                            >
-                              {money(a)} บาท
-                            </button>
-                          ))}
-                        </div>
-                        <label className="amount-label" htmlFor="donation-amount">
-                          หรือระบุจำนวนเงินเอง
-                        </label>
-                        <div className="field amount-field">
-                          <input
-                            id="donation-amount"
-                            inputMode="numeric"
-                            maxLength={9}
-                            value={amountInput}
-                            placeholder="กรอกจำนวนเงิน"
-                            aria-invalid={amountInput !== "" && !validAmount}
-                            aria-describedby={!validAmount ? "amount-help" : undefined}
-                            onChange={(e) =>
-                              setAmountInput(
-                                e.target.value.replace(/[๐-๙]/g, (digit) =>
-                                  String(digit.charCodeAt(0) - 0x0e50),
-                                ),
-                              )
-                            }
-                          />
-                          <span>บาท</span>
-                        </div>
-                        {!validAmount && (
-                          <p className="amount-note" id="amount-help">
-                            กรุณากรอกจำนวนเต็มตั้งแต่ 1 ถึง {money(maxDonation)} บาท
-                          </p>
-                        )}
+                        {renderAmountControls("donation-amount", "amount-help")}
                       </section>
                     </div>
                     <div className="donate-bar">
-                      <button className="primary" onClick={donate} disabled={!validAmount}>
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => startQrDonation("detail")}
+                        disabled={!validAmount}
+                      >
                         <Icon name="heart" size={17} />
-                        {validAmount ? `ยืนยันบริจาค ${formattedAmount} บาท` : "ยืนยันยอดบริจาค"}
+                        {validAmount ? `บริจาค ${formattedAmount} บาท` : "ระบุยอดบริจาค"}
                       </button>
+                    </div>
+                  </div>
+                )}
+                {screen === 3 && donateStep === "form" && center && (
+                  <div
+                    className="scroller donation-screen overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-ink)]"
+                    role="region"
+                    aria-label="หน้าบริจาค"
+                    tabIndex={0}
+                  >
+                    <div className="detail-bar">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="กลับไปรายการศูนย์รับบริจาค"
+                        onClick={() => {
+                          setDonateStep(null);
+                          setCenterId(null);
+                        }}
+                        autoFocus
+                      >
+                        <Icon name="back" size={18} />
+                      </button>
+                      <span>หน้าบริจาค</span>
+                    </div>
+                    <div className="donation-body">
+                      <section className="info-block donate-center-picker" aria-label="เลือกมูลนิธิที่ต้องการบริจาค">
+                        <h4>เลือกศูนย์รับบริจาค</h4>
+                        <label className="donate-select-wrap">
+                          <span className="donate-select-icon">
+                            <Icon name="heart" size={16} />
+                          </span>
+                          <select
+                            aria-label="เลือกศูนย์รับบริจาค"
+                            value={center.id}
+                            onChange={(e) => setCenterId(Number(e.target.value))}
+                          >
+                            {nearestCenters.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name} ({c.distance} กม.)
+                              </option>
+                            ))}
+                          </select>
+                          <Icon name="down" size={15} />
+                        </label>
+                        <p className="donate-center-meta">
+                          <Icon name="pin" size={12} />
+                          <span>{center.address}</span>
+                        </p>
+                      </section>
+                      <section className="donate-panel" aria-label="ระบุจำนวนเงินบริจาค">
+                        <h4>ระบุจำนวนเงินบริจาค</h4>
+                        <p className="money-note">
+                          <Icon name="info" size={14} />
+                          <span>รับบริจาคเป็นเงินเท่านั้น · เมื่อกดบริจาคจะแสดง QR Code ตัวอย่าง</span>
+                        </p>
+                        {renderAmountControls("donate-page-amount", "donate-page-amount-help")}
+                      </section>
+                    </div>
+                    <div className="donate-bar">
+                      <button
+                        type="button"
+                        className="primary"
+                        onClick={() => startQrDonation("list")}
+                        disabled={!validAmount}
+                      >
+                        <Icon name="qr" size={17} />
+                        {validAmount ? `บริจาค ${formattedAmount} บาท` : "ระบุยอดบริจาค"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {screen === 3 && donateStep === "qr" && center && (
+                  <div
+                    className="scroller donation-screen overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-ink)]"
+                    role="region"
+                    aria-label="หน้าบริจาค QR Code"
+                    tabIndex={0}
+                  >
+                    <div className="detail-bar">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="ย้อนกลับ"
+                        onClick={() => setDonateStep(donateOrigin === "detail" ? null : "form")}
+                        autoFocus
+                      >
+                        <Icon name="back" size={18} />
+                      </button>
+                      <span>หน้าบริจาค</span>
+                    </div>
+                    <div className="donation-body qr-page-body">
+                      <section className="qr-donate-card" aria-label="สแกน QR Code เพื่อบริจาค">
+                        <div className="qr-brand-bar">
+                          <span className="qr-brand-title">THAI QR PAYMENT</span>
+                          <span className="qr-brand-pill">พร้อมเพย์</span>
+                        </div>
+                        <div className="qr-summary">
+                          <span className="org-badge">
+                            <Icon name="heart" size={11} />
+                            {center.name}
+                          </span>
+                          <strong className="qr-amount">
+                            {formattedAmount} <small>บาท</small>
+                          </strong>
+                        </div>
+                        <div className="qr-frame">
+                          <DonateQrCode seed={`${center.id}-${amount}`} size={176} />
+                          <div className="qr-scan-line" aria-hidden="true" />
+                        </div>
+                        <p className="qr-ref">
+                          รหัสพร้อมเพย์จำลอง: 099-4-000{100 + center.id}-{center.id + 1}9
+                        </p>
+                      </section>
+                      <section className="qr-wait-box" role="status" aria-live="polite">
+                        <div className="qr-wait-row">
+                          <span className="qr-spinner" aria-hidden="true" />
+                          <span>กำลังรอการชำระเงินผ่าน QR Code ({qrSecondsLeft} วินาที)</span>
+                        </div>
+                        <div className="qr-wait-bar" aria-hidden="true">
+                          <i />
+                        </div>
+                        <small>ระบบจะแสดงผลยืนยันอัตโนมัติในประมาณ 5 วินาที (ข้อมูลจำลอง)</small>
+                      </section>
+                    </div>
+                  </div>
+                )}
+                {screen === 3 && donateStep === "success" && lastDonation && (
+                  <div
+                    className="scroller donation-screen overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent-ink)]"
+                    role="region"
+                    aria-label="ขอบคุณ ที่บริจาค"
+                    tabIndex={0}
+                  >
+                    <div className="detail-bar">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="กลับไปหน้าศูนย์รับบริจาค"
+                        onClick={() => {
+                          setDonateStep(null);
+                          setCenterId(null);
+                        }}
+                        autoFocus
+                      >
+                        <Icon name="back" size={18} />
+                      </button>
+                      <span>หน้าบริจาค</span>
+                    </div>
+                    <div className="donation-body thanks-body">
+                      <section className="donate-thanks-card">
+                        <div className="thanks-visual">
+                          <img
+                            src={punjaiMascotThumbsUp}
+                            width={116}
+                            height={116}
+                            alt=""
+                            aria-hidden="true"
+                            className="thanks-mascot"
+                          />
+                          <span className="thanks-check" aria-hidden="true">
+                            <Icon name="check" size={18} />
+                          </span>
+                        </div>
+                        <h3>ขอบคุณ ที่บริจาค</h3>
+                        <p className="thanks-sub">
+                          น้ำใจของคุณส่งต่อถึง <b>{lastDonation.org}</b> เรียบร้อยแล้ว
+                        </p>
+                        <div className="thanks-receipt">
+                          <div>
+                            <span>จำนวนเงินบริจาค</span>
+                            <strong>{money(lastDonation.amount)} บาท</strong>
+                          </div>
+                          <div>
+                            <span>วันที่ทำรายการ</span>
+                            <strong>{lastDonation.date}</strong>
+                          </div>
+                          <div>
+                            <span>สถานะ</span>
+                            <span className="history-status">บริจาคสำเร็จ</span>
+                          </div>
+                        </div>
+                        <div className="thanks-actions">
+                          <button type="button" className="primary" onClick={() => go(4)}>
+                            <Icon name="check" size={17} />
+                            ดูประวัติการบริจาค
+                          </button>
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            onClick={() => {
+                              setDonateStep(null);
+                              setCenterId(null);
+                            }}
+                          >
+                            กลับหน้าศูนย์รับบริจาค
+                          </button>
+                        </div>
+                      </section>
                     </div>
                   </div>
                 )}
@@ -2381,21 +2748,43 @@ function App() {
               {splash !== "done" && (
                 <div
                   className={`splash-screen${splash === "fading" ? " fading" : ""}`}
+                  data-phase={splash}
                   role="status"
                   aria-label="กำลังโหลดแอปปันใจ"
                   onClick={() => {
-                    if (splash === "showing") setSplash("fading");
+                    if (splash === "pocket" || splash === "thumbs") setSplash("fading");
                   }}
                 >
                   <div className="splash-center">
                     <div className="splash-glow" aria-hidden="true" />
-                    <img
-                      src={punjaiLogo}
-                      width={148}
-                      height={148}
-                      alt="ปันใจ"
-                      className="splash-logo"
-                    />
+                    <div
+                      className={`splash-mascot-stage${
+                        splash === "thumbs" || splash === "fading" ? " is-thumbs" : ""
+                      }`}
+                    >
+                      <img
+                        src={punjaiMascotPocket}
+                        width={196}
+                        height={196}
+                        alt="ปันใจ"
+                        decoding="sync"
+                        className={`splash-mascot-frame${splash === "pocket" ? " is-active" : ""}`}
+                      />
+                      <img
+                        src={punjaiMascotThumbsUp}
+                        width={196}
+                        height={196}
+                        alt=""
+                        aria-hidden="true"
+                        decoding="sync"
+                        className={`splash-mascot-frame${splash !== "pocket" ? " is-active" : ""}`}
+                      />
+                    </div>
+                    <div className="splash-shadow" aria-hidden="true" />
+                    <div className="splash-brand-text" aria-hidden="true">
+                      <strong>ปันใจ</strong>
+                      <span>ช่วยเหลือและแจ้งเตือนภัยพิบัติ</span>
+                    </div>
                     <div className="splash-loader" aria-hidden="true">
                       <span />
                       <span />
@@ -2436,7 +2825,7 @@ const chatExamples = [
     question: "บริจาคอย่างไร",
     topic: /บริจาค/,
     reply:
-      "ไปที่เมนู «บริจาค» จะเห็นศูนย์รับบริจาคใกล้ตำแหน่งของคุณเรียงจากใกล้ไปไกล แตะศูนย์ที่ต้องการเพื่อดูรายละเอียดและยอดบริจาครวม แล้วระบุจำนวนเงินได้เลยค่ะ ทุกศูนย์รับบริจาคเป็นเงินเท่านั้น และต้นแบบนี้ไม่มีการชำระเงินจริง",
+      "ไปที่เมนู «บริจาค» สามารถกดเปิดหน้าบริจาค หรือแตะศูนย์รับบริจาคที่ต้องการเพื่อดูรายละเอียด ระบุจำนวนเงิน แล้วกดบริจาคเพื่อสแกน QR Code ตัวอย่างได้เลยค่ะ ทุกศูนย์รับบริจาคเป็นเงินเท่านั้น และต้นแบบนี้ไม่มีการชำระเงินจริง",
   },
 ];
 
