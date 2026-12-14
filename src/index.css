@@ -790,7 +790,7 @@
 .bottom-nav {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   padding: 5px 3px 3px;
   border-top: 1px solid var(--line);
   background: var(--surface);

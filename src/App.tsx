@@ -27,6 +27,28 @@ import {
   type ContinentId,
   type HazardEvent,
 } from "./WorldMap";
+import { EmergencyHub, type EmergencyTab } from "./EmergencyHub";
+import { InKindDonationPanel, VolunteerPanel } from "./CommunityDonateTabs";
+import {
+  centerCoords,
+  clearPrototypeStorage,
+  defaultBagItems,
+  DEFAULT_USER_LOCATION,
+  formatThaiTimeNow,
+  haversineKm,
+  initialItemNeeds,
+  initialSosRequests,
+  locateOnThailandMap,
+  sosUrgencyMeta,
+  usePersistedState,
+  type BagItem,
+  type ItemNeed,
+  type ItemPledge,
+  type SosRequest,
+  type SosStatus,
+  type UserLocation,
+  type VolunteerSignup,
+} from "./prototypeStore";
 import punjaiLogo from "./assets/punjai-logo.png";
 import punjaiMascot from "./assets/punjai-mascot.png";
 import punjaiMascotPocket from "./assets/punjai-mascot-pocket.png";
@@ -197,6 +219,24 @@ const icons: Record<string, ReactNode> = {
       <path d="M14 14h3v3h-3zM18 17h3v4h-4v-3M14 20h1M6.5 6.5h.01M17.5 6.5h.01M6.5 17.5h.01" />
     </>
   ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </>
+  ),
+  shield: (
+    <>
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+      <path d="M12 8v4m0 4h.01" />
+    </>
+  ),
+  reset: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </>
+  ),
 };
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
   return (
@@ -338,17 +378,18 @@ function DonateQrCode({ seed, size = 176 }: { seed: string; size?: number }) {
 }
 
 const screens = [
-  { title: "เข้าสู่ระบบ", detail: "เริ่มต้นใช้งาน", icon: "login" },
-  { title: "แผนที่ภัยพิบัติ", detail: "ดูความเสี่ยงใกล้คุณ", icon: "map" },
-  { title: "ข่าวสารภัยพิบัติ", detail: "ติดตามสถานการณ์", icon: "news" },
-  { title: "ศูนย์รับบริจาค", detail: "บริจาคเงินใกล้ตำแหน่งคุณ", icon: "heart" },
-  { title: "บัญชีของฉัน", detail: "ดูประวัติการบริจาค", icon: "user" },
-  { title: "หน้าบริจาค", detail: "บริจาคผ่าน QR Code", icon: "qr" },
+  { title: "เข้าสู่ระบบ", detail: "เริ่มต้นใช้งาน", icon: "login", screen: 0, donate: false },
+  { title: "แผนที่ภัยพิบัติ", detail: "GPS · ค้นหาจังหวัด", icon: "map", screen: 1, donate: false },
+  { title: "ข่าวสารภัยพิบัติ", detail: "ค้นหาและกรองข่าว", icon: "news", screen: 2, donate: false },
+  { title: "ศูนย์รับบริจาค", detail: "เงิน · สิ่งของ · อาสา", icon: "heart", screen: 3, donate: false },
+  { title: "ฉุกเฉิน & คู่มือ", detail: "SOS · สายด่วน · กระเป๋า", icon: "shield", screen: 5, donate: false },
+  { title: "บัญชีของฉัน", detail: "ประวัติ & รีเซ็ตข้อมูล", icon: "user", screen: 4, donate: false },
+  { title: "หน้าบริจาค", detail: "บริจาคผ่าน QR Code", icon: "qr", screen: 3, donate: true },
 ];
 const disasters = ["น้ำท่วม", "แผ่นดินไหว", "พายุ", "ดินถล่ม"];
 const money = (n: number) => n.toLocaleString("th-TH");
 
-// ศูนย์รับบริจาค (มูลนิธิสมมุติ รับเฉพาะเงินบริจาค) เรียงจากใกล้ไปไกลตามตำแหน่งของผู้ใช้
+// ศูนย์รับบริจาค (มูลนิธิสมมุติ) คำนวณระยะทางจริงจากพิกัด GPS หรือตำแหน่งจำลอง
 const centers = [
   {
     id: 0,
@@ -444,7 +485,6 @@ const centers = [
     goal: 400000,
   },
 ];
-const nearestCenters = [...centers].sort((a, b) => a.distance - b.distance);
 const recentDonors = [
   { who: "คุณนิภา ร.", amount: 500, time: "5 นาทีที่แล้ว" },
   { who: "ผู้ไม่ประสงค์ออกนาม", amount: 1000, time: "18 นาทีที่แล้ว" },
@@ -453,6 +493,11 @@ const recentDonors = [
   { who: "ผู้ไม่ประสงค์ออกนาม", amount: 100, time: "2 ชั่วโมงที่แล้ว" },
 ];
 const maxDonation = 1000000;
+const initialHistory = [
+  { org: centers[0].name, date: "2 ธ.ค. 2569", amount: 500, status: "บริจาคสำเร็จ" },
+  { org: centers[1].name, date: "25 พ.ย. 2569", amount: 1000, status: "บริจาคสำเร็จ" },
+];
+const sosStatusCycle: SosStatus[] = ["รอการประสานงาน", "กำลังเข้าช่วยเหลือ", "ช่วยเหลือแล้ว"];
 
 const newsCats = ["น้ำท่วม", "แผ่นดินไหว", "พายุ", "ดินถล่ม", "ประกาศเตือนภัย", "การช่วยเหลือ"] as const;
 type NewsCat = (typeof newsCats)[number];
@@ -925,7 +970,7 @@ const ProvinceLayer = memo(function ProvinceLayer({
 function App() {
   const [splash, setSplash] = useState<"pocket" | "thumbs" | "fading" | "done">("pocket");
   const [screen, setScreen] = useState(0); // เริ่มที่หน้าล็อกอิน
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = usePersistedState("dark", false);
   const [disaster, setDisaster] = useState(0);
   const [province, setProvince] = useState("เชียงใหม่");
   const [sheet, setSheet] = useState(false);
@@ -933,9 +978,9 @@ function App() {
   const [event, setEvent] = useState<HazardEvent | null>(null);
   const [continent, setContinent] = useState<ContinentId | null>(null);
   const [focusTick, setFocusTick] = useState(0); // เพิ่มทุกครั้งที่กดเลือกทวีป เพื่อให้กดทวีปเดิมซ้ำแล้วลูกโลกหมุนกลับมาหา
-  const [pins, setPins] = useState<Pin[]>([]);
+  const [pins, setPins] = usePersistedState<Pin[]>("pins", []);
   const [activePin, setActivePin] = useState<number | null>(null);
-  const pinIdRef = useRef(0);
+  const pinIdRef = useRef(pins.reduce((max, p) => Math.max(max, p.id), 0));
   const [view, setView] = useState<MapView | null>(null);
   const [aspect, setAspect] = useState(0.6);
   const viewRef = useRef<MapView | null>(null);
@@ -963,27 +1008,50 @@ function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [routing, setRouting] = useState(false);
   const [filter, setFilter] = useState("ทั้งหมด");
+  const [newsSearch, setNewsSearch] = useState("");
+  const [mapSearchOpen, setMapSearchOpen] = useState(false);
+  const [mapSearchQuery, setMapSearchQuery] = useState("");
+  const [donateTab, setDonateTab] = useState<"money" | "items" | "volunteer">("money");
+  const [donateSearch, setDonateSearch] = useState("");
+  const [emergencyTab, setEmergencyTab] = useState<EmergencyTab>("sos");
+  const [sosDraftProvince, setSosDraftProvince] = useState<string | null>(null);
+  const [accountTab, setAccountTab] = useState<"money" | "items" | "volunteer" | "sos">("money");
   const [centerId, setCenterId] = useState<number | null>(null);
   const [donateStep, setDonateStep] = useState<null | "form" | "qr" | "success">(null);
   const [donateOrigin, setDonateOrigin] = useState<"list" | "detail">("list");
   const [qrSecondsLeft, setQrSecondsLeft] = useState(5);
   const [lastDonation, setLastDonation] = useState<{ org: string; amount: number; date: string } | null>(null);
-  const [raised, setRaised] = useState(() => centers.map((c) => c.raised));
-  const [donors, setDonors] = useState(() => centers.map((c) => c.donors));
+  const [raised, setRaised] = usePersistedState("raised", () => centers.map((c) => c.raised));
+  const [donors, setDonors] = usePersistedState("donors", () => centers.map((c) => c.donors));
   const lastCenterRef = useRef<number | null>(null);
   const [amountInput, setAmountInput] = useState("300");
   const amount = Number(amountInput);
   const validAmount =
     /^[0-9]+$/.test(amountInput) && Number.isSafeInteger(amount) && amount > 0 && amount <= maxDonation;
   const formattedAmount = validAmount ? money(amount) : "";
-  const [total, setTotal] = useState(1500);
-  const [history, setHistory] = useState([
-    { org: centers[0].name, date: "2 ธ.ค. 2569", amount: 500, status: "บริจาคสำเร็จ" },
-    { org: centers[1].name, date: "25 พ.ย. 2569", amount: 1000, status: "บริจาคสำเร็จ" },
-  ]);
-  const [name, setName] = useState("สมชาย ใจดี");
-  const [address, setAddress] = useState("แขวงลาดยาว เขตจตุจักร กรุงเทพมหานคร");
-  const [alerts, setAlerts] = useState(true);
+  const [total, setTotal] = usePersistedState("total", 1500);
+  const [history, setHistory] = usePersistedState("history", initialHistory);
+  const [name, setName] = usePersistedState("name", "สมชาย ใจดี");
+  const [address, setAddress] = usePersistedState("address", "แขวงลาดยาว เขตจตุจักร กรุงเทพมหานคร");
+  const [alerts, setAlerts] = usePersistedState("alerts", true);
+  const [userLocation, setUserLocation] = usePersistedState<UserLocation>(
+    "userLocation",
+    DEFAULT_USER_LOCATION,
+  );
+  const [gpsBusy, setGpsBusy] = useState(false);
+  const [gpsMessage, setGpsMessage] = useState("");
+  const [sosRequests, setSosRequests] = usePersistedState<SosRequest[]>(
+    "sosRequests",
+    initialSosRequests,
+  );
+  const [itemNeeds, setItemNeeds] = usePersistedState<ItemNeed[]>("itemNeeds", initialItemNeeds);
+  const [itemPledges, setItemPledges] = usePersistedState<ItemPledge[]>("itemPledges", []);
+  const [volunteerSignups, setVolunteerSignups] = usePersistedState<VolunteerSignup[]>(
+    "volunteerSignups",
+    [],
+  );
+  const [bagItems, setBagItems] = usePersistedState<BagItem[]>("bagItems", defaultBagItems);
+  const [bagChecked, setBagChecked] = usePersistedState<string[]>("bagChecked", []);
   const [signup, setSignup] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [modal, setModal] = useState<{ title: string; body: ReactNode } | null>(null);
@@ -1287,14 +1355,156 @@ function App() {
     setScreen(next);
     setCenterId(null);
     setDonateStep(null);
+    setMapSearchOpen(false);
     setModal(null);
     setChatOpen(false);
     if (next === 0) setSignup(false);
   }
-  function openDonateForm(preferredId = nearestCenters[0].id) {
+  function openEmergency(nextTab: EmergencyTab = "sos", prefillProvince?: string) {
+    setEmergencyTab(nextTab);
+    setSosDraftProvince(prefillProvince ?? null);
+    go(5);
+  }
+  function requestGps(focusMap = false) {
+    if (!("geolocation" in navigator)) {
+      setGpsMessage("เบราว์เซอร์นี้ไม่รองรับ GPS ใช้ตำแหน่งจำลองแทน");
+      if (focusMap) resetMap();
+      return;
+    }
+    setGpsBusy(true);
+    setGpsMessage("กำลังค้นหาพิกัด GPS...");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const mapped = locateOnThailandMap(lat, lon);
+        const next: UserLocation = {
+          lat,
+          lon,
+          accuracy: pos.coords.accuracy,
+          source: "gps",
+          updatedAt: formatThaiTimeNow(),
+          province: mapped.province,
+        };
+        setUserLocation(next);
+        setGpsBusy(false);
+        setGpsMessage(
+          mapped.province
+            ? `อัปเดต GPS จริงแล้ว · ใกล้${mapped.province}`
+            : `อัปเดต GPS จริงแล้ว (${lat.toFixed(3)}, ${lon.toFixed(3)})`,
+        );
+        if (focusMap) {
+          if (mapped.inThailand && mapped.province) {
+            setScope(0);
+            setProvince(mapped.province);
+            setActivePin(null);
+            setSheet(true);
+            setRouting(false);
+            flyTo({ cx: mapped.x, cy: mapped.y, w: Math.min(currentView().w, 224) });
+          } else {
+            resetMap();
+          }
+        }
+      },
+      (err) => {
+        setGpsBusy(false);
+        setGpsMessage(
+          err.code === 1
+            ? "ไม่ได้รับอนุญาตเข้าถึง GPS ใช้ตำแหน่งจำลองแทน"
+            : "ไม่สามารถระบุพิกัด GPS ได้ในขณะนี้ ใช้ตำแหน่งจำลองแทน",
+        );
+        if (focusMap) resetMap();
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
+    );
+  }
+  function resetAllPrototypeData() {
+    clearPrototypeStorage();
+    setDark(false);
+    setPins([]);
+    setActivePin(null);
+    pinIdRef.current = 0;
+    setRaised(centers.map((c) => c.raised));
+    setDonors(centers.map((c) => c.donors));
+    setTotal(1500);
+    setHistory(initialHistory);
+    setName("สมชาย ใจดี");
+    setAddress("แขวงลาดยาว เขตจตุจักร กรุงเทพมหานคร");
+    setAlerts(true);
+    setUserLocation(DEFAULT_USER_LOCATION);
+    setGpsMessage("");
+    setSosRequests(initialSosRequests);
+    setItemNeeds(initialItemNeeds);
+    setItemPledges([]);
+    setVolunteerSignups([]);
+    setBagItems(defaultBagItems);
+    setBagChecked([]);
+    setModal(null);
+  }
+  function addSosRequest(req: SosRequest) {
+    setSosRequests((all) => [req, ...all]);
+  }
+  function cycleSosStatus(id: string) {
+    setSosRequests((all) =>
+      all.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              status: sosStatusCycle[(sosStatusCycle.indexOf(r.status) + 1) % sosStatusCycle.length],
+            }
+          : r,
+      ),
+    );
+  }
+  function deleteSosRequest(id: string) {
+    setSosRequests((all) => all.filter((r) => r.id !== id));
+  }
+  function viewSosOnMap(req: SosRequest) {
+    setScreen(1);
+    setScope(0);
+    setActivePin(null);
+    setProvince(req.province);
+    setSheet(true);
+    setRouting(false);
+    const mapped =
+      req.lat !== undefined && req.lon !== undefined
+        ? locateOnThailandMap(req.lat, req.lon)
+        : null;
+    const [x, y] = mapped?.inThailand ? [mapped.x, mapped.y] : provinceCenter(req.province);
+    window.setTimeout(() => {
+      flyTo({ cx: x, cy: y, w: Math.min(currentView().w, 224) });
+    }, 60);
+  }
+  function addItemPledge(pledge: ItemPledge) {
+    setItemPledges((all) => [pledge, ...all]);
+    setItemNeeds((all) =>
+      all.map((n) => (n.id === pledge.needId ? { ...n, received: n.received + pledge.qty } : n)),
+    );
+  }
+  function togglePledgeStatus(id: string) {
+    setItemPledges((all) =>
+      all.map((p) =>
+        p.id === id
+          ? { ...p, status: p.status === "นัดส่งมอบแล้ว" ? "ส่งมอบแล้ว" : "นัดส่งมอบแล้ว" }
+          : p,
+      ),
+    );
+  }
+  function deletePledge(id: string) {
+    const target = itemPledges.find((p) => p.id === id);
+    if (!target) return;
+    setItemPledges((all) => all.filter((p) => p.id !== id));
+    setItemNeeds((all) =>
+      all.map((n) =>
+        n.id === target.needId ? { ...n, received: Math.max(0, n.received - target.qty) } : n,
+      ),
+    );
+  }
+  function openDonateForm(preferredId?: number) {
     if (splash === "pocket" || splash === "thumbs") setSplash("fading");
     setScreen(3);
-    setCenterId(preferredId);
+    setDonateTab("money");
+    setCenterId(preferredId ?? sortedCenters[0].id);
     setDonateOrigin("list");
     setDonateStep("form");
     setModal(null);
@@ -1399,9 +1609,62 @@ function App() {
     }
     lastCenterRef.current = centerId;
   }, [centerId]);
+  const dynamicCenters = useMemo(
+    () =>
+      centers.map((c) => ({
+        ...c,
+        distance: haversineKm(userLocation, centerCoords[c.id] ?? DEFAULT_USER_LOCATION),
+      })),
+    [userLocation],
+  );
+  const sortedCenters = useMemo(
+    () => [...dynamicCenters].sort((a, b) => a.distance - b.distance),
+    [dynamicCenters],
+  );
+  const filteredCenters = useMemo(() => {
+    const q = donateSearch.trim().toLowerCase();
+    if (!q) return sortedCenters;
+    return sortedCenters.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.district.toLowerCase().includes(q) ||
+        c.address.toLowerCase().includes(q) ||
+        c.about.toLowerCase().includes(q),
+    );
+  }, [sortedCenters, donateSearch]);
+  const userMapPos = useMemo(
+    () => locateOnThailandMap(userLocation.lat, userLocation.lon),
+    [userLocation],
+  );
+  const activeSosList = useMemo(
+    () => sosRequests.filter((r) => r.status !== "ช่วยเหลือแล้ว"),
+    [sosRequests],
+  );
+  const filteredProvinceNames = useMemo(() => {
+    const q = mapSearchQuery.trim().toLowerCase();
+    if (!q) return provinceNames;
+    return provinceNames.filter(
+      (p) => p.toLowerCase().includes(q) || regionOf(p).toLowerCase().includes(q),
+    );
+  }, [mapSearchQuery]);
+  const filteredNews = useMemo(() => {
+    const q = newsSearch.trim().toLowerCase();
+    return news
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => {
+        if (filter !== "ทั้งหมด" && filter !== item.cat) return false;
+        if (!q) return true;
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.body.toLowerCase().includes(q) ||
+          item.source.toLowerCase().includes(q) ||
+          item.cat.toLowerCase().includes(q)
+        );
+      });
+  }, [filter, newsSearch]);
   const totalRaised = raised.reduce((sum, v) => sum + v, 0);
   const totalDonors = donors.reduce((sum, v) => sum + v, 0);
-  const center = centerId === null ? null : centers[centerId];
+  const center = centerId === null ? null : (dynamicCenters.find((c) => c.id === centerId) ?? null);
   const centerPct = center ? Math.min(100, Math.round((raised[center.id] / center.goal) * 100)) : 0;
   const myGift = center ? history.find((h) => h.org === center.name) : undefined;
   const risks = useMemo(() => provinceInfo.map((p) => riskFor(p.name, disaster)), [disaster]);
@@ -1518,17 +1781,21 @@ function App() {
           </p>
           <div className="flow-label">
             <span>สำรวจแอปปันใจ</span>
-            <span>๖ หน้าจอ</span>
+            <span>๗ หน้าจอ</span>
           </div>
           <div className="flow-list">
-            {screens.map((s, i) => {
+            {screens.map((s) => {
               const isDonatePage = screen === 3 && donateStep !== null;
-              const isCurrent = i === 5 ? isDonatePage : i === 3 ? screen === 3 && !isDonatePage : screen === i;
+              const isCurrent = s.donate
+                ? isDonatePage
+                : s.screen === 3
+                  ? screen === 3 && !isDonatePage
+                  : screen === s.screen;
               return (
                 <button
                   key={s.title}
                   className={`flow ${isCurrent ? "current" : ""}`}
-                  onClick={() => (i === 5 ? openDonateForm() : go(i))}
+                  onClick={() => (s.donate ? openDonateForm() : go(s.screen))}
                   aria-current={isCurrent ? "page" : undefined}
                 >
                   <span className="flow-icon">
@@ -1665,24 +1932,39 @@ function App() {
                     {header(
                       "ปันใจ",
                       "ช่วยเหลือและแจ้งเตือนภัยพิบัติ",
-                      <button
-                        className="icon-button bell"
-                        aria-label="การแจ้งเตือน"
-                        onClick={() =>
-                          setModal({
-                            title: "การแจ้งเตือนภัย",
-                            body: (
-                              <>
-                                <span className="risk">ประกาศตัวอย่าง</span>
-                                <p>เฝ้าระวังระดับน้ำปิงในจังหวัดเชียงใหม่ โปรดติดตามประกาศจากหน่วยงานท้องถิ่น</p>
-                              </>
-                            ),
-                          })
-                        }
-                      >
-                        <Icon name="bell" size={20} />
-                        <i />
-                      </button>,
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEmergency("sos")}
+                          aria-label="แจ้งขอความช่วยเหลือฉุกเฉิน SOS"
+                          className="flex h-9 items-center gap-1 rounded-[11px] border border-[#fca5a5] bg-[#dc2626] px-2.5 text-[11px] font-extrabold text-white shadow-sm hover:bg-[#b91c1c]"
+                        >
+                          <Icon name="alert" size={13} />
+                          <span>SOS</span>
+                        </button>
+                        <button
+                          className="icon-button bell"
+                          aria-label="การแจ้งเตือน"
+                          onClick={() =>
+                            setModal({
+                              title: "การแจ้งเตือนภัย",
+                              body: (
+                                <>
+                                  <span className="risk">ประกาศตัวอย่าง</span>
+                                  <p>เฝ้าระวังระดับน้ำปิงในจังหวัดเชียงใหม่ โปรดติดตามประกาศจากหน่วยงานท้องถิ่น</p>
+                                  <p className="mt-2 text-[11px] text-[var(--muted)]">
+                                    สถานะการแจ้งเตือน: {alerts ? "เปิดอยู่" : "ปิดอยู่"} · SOS ที่รอช่วยเหลือ{" "}
+                                    {activeSosList.length} เคส
+                                  </p>
+                                </>
+                              ),
+                            })
+                          }
+                        >
+                          <Icon name="bell" size={20} />
+                          <i />
+                        </button>
+                      </div>,
                     )}
                     <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-2 grid flex-none grid-cols-2 gap-1 rounded-xl bg-[var(--soft)] p-1">
                       {["ประเทศไทย", "ทั่วโลก"].map((label, i) => (
@@ -1724,26 +2006,102 @@ function App() {
                         </select>
                         <Icon name="down" size={15} />
                       </label>
-                      <label className="province-picker">
-                        <span className="water">
-                          <Icon name="pin" size={17} />
-                        </span>
-                        <select
-                          aria-label="เลือกจังหวัดเพื่อดูความเสี่ยง"
-                          value={sheet ? province : ""}
-                          onChange={(e) => pickProvince(e.target.value)}
-                        >
-                          <option value="" disabled>
-                            เลือกจังหวัดเพื่อดูความเสี่ยง
-                          </option>
-                          {provinceNames.map((name) => (
-                            <option key={name} value={name}>
-                              {name} · {riskLabels[riskFor(name, disaster)]}
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <label className="province-picker min-w-0 flex-1" style={{ marginTop: 0 }}>
+                          <span className="water">
+                            <Icon name="pin" size={17} />
+                          </span>
+                          <select
+                            aria-label="เลือกจังหวัดเพื่อดูความเสี่ยง"
+                            value={sheet ? province : ""}
+                            onChange={(e) => pickProvince(e.target.value)}
+                          >
+                            <option value="" disabled>
+                              เลือกจังหวัดเพื่อดูความเสี่ยง
                             </option>
-                          ))}
-                        </select>
-                        <Icon name="down" size={15} />
-                      </label>
+                            {provinceNames.map((name) => (
+                              <option key={name} value={name}>
+                                {name} · {riskLabels[riskFor(name, disaster)]}
+                              </option>
+                            ))}
+                          </select>
+                          <Icon name="down" size={15} />
+                        </label>
+                        <button
+                          type="button"
+                          aria-label="ค้นหาจังหวัด"
+                          aria-expanded={mapSearchOpen}
+                          title="ค้นหาจังหวัด"
+                          onClick={() => setMapSearchOpen((open) => !open)}
+                          className={`grid h-9 w-9 flex-none place-items-center rounded-[11px] border ${
+                            mapSearchOpen
+                              ? "border-[var(--yellow)] bg-[var(--yellow)] text-[#24231e]"
+                              : "border-[var(--line)] bg-[var(--soft)] text-[var(--text)]"
+                          }`}
+                        >
+                          <Icon name={mapSearchOpen ? "close" : "search"} size={16} />
+                        </button>
+                      </div>
+                      {mapSearchOpen && (
+                        <div className="mt-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-sm">
+                          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--soft)] px-2.5 py-1.5">
+                            <Icon name="search" size={14} />
+                            <input
+                              type="search"
+                              autoFocus
+                              value={mapSearchQuery}
+                              onChange={(e) => setMapSearchQuery(e.target.value)}
+                              placeholder="พิมพ์ชื่อจังหวัดหรือภาค..."
+                              aria-label="ค้นหาจังหวัดหรือภาค"
+                              className="w-full bg-transparent text-[12px] outline-none"
+                            />
+                            {mapSearchQuery && (
+                              <button
+                                type="button"
+                                aria-label="ล้างคำค้นหา"
+                                onClick={() => setMapSearchQuery("")}
+                                className="text-[var(--muted)]"
+                              >
+                                <Icon name="close" size={13} />
+                              </button>
+                            )}
+                          </div>
+                          <div className="mt-1.5 max-h-[132px] overflow-y-auto space-y-0.5">
+                            {filteredProvinceNames.length === 0 ? (
+                              <p className="py-2 text-center text-[11px] text-[var(--muted)]">
+                                ไม่พบจังหวัด “{mapSearchQuery}”
+                              </p>
+                            ) : (
+                              filteredProvinceNames.slice(0, 12).map((pName) => {
+                                const sev = riskFor(pName, disaster);
+                                return (
+                                  <button
+                                    key={pName}
+                                    type="button"
+                                    onClick={() => {
+                                      pickProvince(pName);
+                                      setMapSearchOpen(false);
+                                      setMapSearchQuery("");
+                                    }}
+                                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] hover:bg-[var(--pale)]"
+                                  >
+                                    <span className="font-bold">
+                                      {pName}{" "}
+                                      <small className="font-medium text-[var(--muted)]">
+                                        {regionOf(pName)}
+                                      </small>
+                                    </span>
+                                    <span className={`risk risk-${sev}`}>
+                                      <span />
+                                      {riskLabels[sev]}
+                                    </span>
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <div
                       className="hazard-map"
@@ -1806,26 +2164,102 @@ function App() {
                             เมียนมา
                           </text>
                         )}
-                        {zoomed && (
-                          <g className="map-markers" onClick={(e) => e.stopPropagation()}>
-                            <circle cx="113" cy="192" r="14" fill="#3d86fc" opacity=".2" />
-                            <circle className="user-pulse" cx="113" cy="192" r="14" fill="#3d86fc" />
+                        {(zoomed || userLocation.source === "gps") && userMapPos.inThailand && (
+                          <g
+                            className="map-markers"
+                            transform={`translate(${userMapPos.x} ${userMapPos.y})`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (userMapPos.province) pickProvince(userMapPos.province);
+                            }}
+                          >
+                            <circle r="14" fill="#3d86fc" opacity=".2" />
+                            <circle className="user-pulse" r="14" fill="#3d86fc" />
                             <circle
-                              cx="113"
-                              cy="192"
                               r="7"
                               fill="#3479ed"
                               stroke="white"
                               strokeWidth="2.5"
                             />
-                            <g transform="translate(58 203)">
+                            <g transform="translate(-54 11)">
                               <rect width="108" height="22" rx="6" fill="white" />
                               <text x="54" y="14.5" fill="#3b4a5b">
-                                ตำแหน่งของคุณ
+                                {userLocation.source === "gps" ? "ตำแหน่ง GPS" : "ตำแหน่งจำลอง"}
                               </text>
                             </g>
                           </g>
                         )}
+                        {activeSosList.map((req) => {
+                          const mapped =
+                            req.lat !== undefined && req.lon !== undefined
+                              ? locateOnThailandMap(req.lat, req.lon)
+                              : null;
+                          const [sx, sy] = mapped?.inThailand
+                            ? [mapped.x, mapped.y]
+                            : provinceCenter(req.province);
+                          return (
+                            <g
+                              key={req.id}
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`SOS ${req.province} ${req.peopleCount} คน`}
+                              className="cursor-pointer"
+                              style={{ transform: `translate(${sx}px, ${sy}px) scale(var(--fx-s, 1))` }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setModal({
+                                  title: `คำขอ SOS · ${req.id}`,
+                                  body: (
+                                    <div className="space-y-2 text-[12px]">
+                                      <span
+                                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${sosUrgencyMeta[req.urgency].badgeClass}`}
+                                      >
+                                        {sosUrgencyMeta[req.urgency].label}
+                                      </span>
+                                      <p>
+                                        <b>พื้นที่:</b> {req.province} ({req.peopleCount} คน)
+                                      </p>
+                                      <p>
+                                        <b>ผู้แจ้ง:</b> {req.name} ({req.phone})
+                                      </p>
+                                      <p>
+                                        <b>รายละเอียด:</b> {req.note}
+                                      </p>
+                                      <p>
+                                        <b>สถานะ:</b> {req.status}
+                                      </p>
+                                      <button
+                                        type="button"
+                                        className="primary w-full"
+                                        onClick={() => openEmergency("sos")}
+                                      >
+                                        จัดการรายการ SOS
+                                      </button>
+                                    </div>
+                                  ),
+                                });
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key !== "Enter" && e.key !== " ") return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                openEmergency("sos");
+                              }}
+                            >
+                              <circle r="15" fill="#dc2626" opacity="0.22" />
+                              <circle r="10.5" fill="#dc2626" stroke="#fff" strokeWidth="2.5" />
+                              <text
+                                y="3.5"
+                                textAnchor="middle"
+                                fill="#fff"
+                                fontSize="7.5"
+                                fontWeight="800"
+                              >
+                                SOS
+                              </text>
+                            </g>
+                          );
+                        })}
                         <RescueLayer
                           pins={pins}
                           route={routing && sheet && route ? route.d : null}
@@ -1870,13 +2304,22 @@ function App() {
                         </button>
                         <button
                           className="icon-button"
-                          title="กลับไปที่ตำแหน่งของคุณ"
-                          aria-label="กลับไปที่ตำแหน่งของคุณ"
-                          onClick={resetMap}
+                          title={gpsBusy ? "กำลังค้นหา GPS..." : "ดึงตำแหน่ง GPS ของคุณ"}
+                          aria-label="ดึงตำแหน่ง GPS ของคุณ"
+                          disabled={gpsBusy}
+                          onClick={() => requestGps(true)}
                         >
                           <Icon name="locate" size={18} />
                         </button>
                       </div>
+                      {gpsMessage && (
+                        <div
+                          role="status"
+                          className="pointer-events-none absolute top-11 left-2.5 z-10 max-w-[72%] rounded-lg border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1 text-[10.5px] font-bold shadow-sm"
+                        >
+                          {gpsMessage}
+                        </div>
+                      )}
                       <div className="map-bottom">
                         <div className="map-legend">
                           <span>เสี่ยงต่ำ</span>
@@ -2075,6 +2518,24 @@ function App() {
                             โยนคนปักหมุดในจังหวัดนี้เพื่อนำทางไปจุดช่วยเหลือ
                           </div>
                         )}
+                        <div className="mt-2 grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEmergency("sos", province)}
+                            className="flex min-h-[34px] items-center justify-center gap-1 rounded-xl border border-[#fca5a5] bg-[#fef2f2] px-2 text-[11px] font-bold text-[#991b1b]"
+                          >
+                            <Icon name="alert" size={13} />
+                            แจ้ง SOS พื้นที่นี้
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEmergency("guide")}
+                            className="flex min-h-[34px] items-center justify-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--soft)] px-2 text-[11px] font-bold text-[var(--text)]"
+                          >
+                            <Icon name="shield" size={13} />
+                            คู่มือ{disasters[disaster]}
+                          </button>
+                        </div>
                       </section>
                     )}
                   </>
@@ -2082,6 +2543,29 @@ function App() {
                 {screen === 2 && (
                   <>
                     {header("ข่าวสารภัยพิบัติ", "ติดตามข่าวและประกาศจากหน่วยงาน")}
+                    <div className="px-3.5 pb-2 flex-none">
+                      <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--soft)] px-3 py-2">
+                        <Icon name="search" size={15} />
+                        <input
+                          type="search"
+                          value={newsSearch}
+                          onChange={(e) => setNewsSearch(e.target.value)}
+                          placeholder="ค้นหาข่าว จังหวัด หรือหน่วยงาน..."
+                          aria-label="ค้นหาข่าวสารภัยพิบัติ"
+                          className="w-full bg-transparent text-[12px] outline-none"
+                        />
+                        {newsSearch && (
+                          <button
+                            type="button"
+                            aria-label="ล้างคำค้นหาข่าว"
+                            onClick={() => setNewsSearch("")}
+                            className="text-[var(--muted)]"
+                          >
+                            <Icon name="close" size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     <div className="filter-row">
                       {["ทั้งหมด", ...newsCats].map((f) => (
                         <button
@@ -2094,43 +2578,51 @@ function App() {
                         </button>
                       ))}
                     </div>
-                    <div className="scroller news-list" key={filter}>
-                      {news.map(
-                        (n, i) =>
-                          (filter === "ทั้งหมด" || filter === n.cat) && (
-                            <button
-                              className={`news-card cat-${catClass[n.cat]}`}
-                              key={n.title}
-                              onClick={() =>
-                                setModal({
-                                  title: n.title,
-                                  body: (
-                                    <>
-                                      <NewsMedia item={n} index={i} className="article-image" />
-                                      <div className="article-meta">
-                                        <span className="source">{n.source}</span>
-                                        <small>
-                                          {n.time} · {n.cat}
-                                        </small>
-                                      </div>
-                                      <p>{n.body}</p>
-                                      <small>ข่าวตัวอย่างเพื่อสาธิตหน้าจอ</small>
-                                    </>
-                                  ),
-                                })
-                              }
-                            >
-                              <NewsMedia item={n} index={i} />
-                              <div>
-                                <span className="source">{n.source}</span>
-                                <h3>{n.title}</h3>
-                                <small>
-                                  <Icon name="clock" size={12} />
-                                  {n.time} · {n.cat}
-                                </small>
-                              </div>
-                            </button>
-                          ),
+                    <div className="scroller news-list" key={`${filter}-${newsSearch}`}>
+                      {newsSearch.trim() && (
+                        <p className="text-[11px] font-semibold text-[var(--muted)]">
+                          พบ {filteredNews.length} ข่าวสำหรับ “{newsSearch.trim()}”
+                        </p>
+                      )}
+                      {filteredNews.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--surface)] p-5 text-center text-[12px] text-[var(--muted)]">
+                          ไม่พบข่าวที่ตรงกับคำค้นหา
+                        </div>
+                      ) : (
+                        filteredNews.map(({ item: n, idx: i }) => (
+                          <button
+                            className={`news-card cat-${catClass[n.cat]}`}
+                            key={n.title}
+                            onClick={() =>
+                              setModal({
+                                title: n.title,
+                                body: (
+                                  <>
+                                    <NewsMedia item={n} index={i} className="article-image" />
+                                    <div className="article-meta">
+                                      <span className="source">{n.source}</span>
+                                      <small>
+                                        {n.time} · {n.cat}
+                                      </small>
+                                    </div>
+                                    <p>{n.body}</p>
+                                    <small>ข่าวตัวอย่างเพื่อสาธิตหน้าจอ</small>
+                                  </>
+                                ),
+                              })
+                            }
+                          >
+                            <NewsMedia item={n} index={i} />
+                            <div>
+                              <span className="source">{n.source}</span>
+                              <h3>{n.title}</h3>
+                              <small>
+                                <Icon name="clock" size={12} />
+                                {n.time} · {n.cat}
+                              </small>
+                            </div>
+                          </button>
+                        ))
                       )}
                     </div>
                   </>
@@ -2142,75 +2634,205 @@ function App() {
                     aria-label="ศูนย์รับบริจาคใกล้ตำแหน่งของคุณ"
                     tabIndex={0}
                   >
-                    {header("ศูนย์รับบริจาค", "ใกล้ตำแหน่งของคุณ")}
+                    {header("ศูนย์รับบริจาค", "บริจาคเงิน สิ่งของ และอาสาสมัคร")}
                     <div className="donation-body">
-                      <div className="near-you">
-                        <span className="near-icon">
+                      <div className="near-you items-start">
+                        <span className="near-icon mt-0.5">
                           <Icon name="locate" size={16} />
                         </span>
-                        <div>
-                          <small>ตำแหน่งของคุณ</small>
-                          <strong>{address}</strong>
+                        <div className="min-w-0 flex-1">
+                          <small className="flex items-center gap-1.5">
+                            <span>ตำแหน่งของคุณ</span>
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                userLocation.source === "gps"
+                                  ? "bg-[#dcfce7] text-[#166534]"
+                                  : "bg-[var(--pale)] text-[var(--accent-ink)]"
+                              }`}
+                            >
+                              {userLocation.source === "gps" ? "GPS จริง" : "ตำแหน่งจำลอง"}
+                            </span>
+                          </small>
+                          <strong className="block truncate">{address}</strong>
+                          <span className="text-[10px] text-[var(--muted)]">
+                            {userLocation.lat.toFixed(4)}, {userLocation.lon.toFixed(4)}
+                            {userLocation.accuracy ? ` (±${Math.round(userLocation.accuracy)} ม.)` : ""}
+                            {userLocation.province ? ` · ${userLocation.province}` : ""}
+                          </span>
+                          {gpsMessage && (
+                            <p className="mt-0.5 text-[10px] font-semibold text-[var(--accent-ink)]">
+                              {gpsMessage}
+                            </p>
+                          )}
                         </div>
-                      </div>
-                      <section className="raised-card" aria-label="ยอดบริจาครวมทุกศูนย์">
-                        <span className="raised-label">ยอดบริจาครวมทุกศูนย์</span>
-                        <strong className="raised-total">
-                          <CountUp value={totalRaised} /> <small>บาท</small>
-                        </strong>
-                        <p>
-                          จากผู้ร่วมบริจาค {money(totalDonors)} คน · {centers.length} ศูนย์
-                        </p>
                         <button
                           type="button"
-                          className="raised-donate-cta"
-                          onClick={() => openDonateForm(nearestCenters[0].id)}
+                          onClick={() => requestGps(false)}
+                          disabled={gpsBusy}
+                          className="flex-none rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2 py-1.5 text-[10px] font-bold text-[var(--accent-ink)] disabled:opacity-60"
                         >
-                          <Icon name="qr" size={15} />
-                          <span>เปิดหน้าบริจาค · สแกน QR Code</span>
-                          <Icon name="right" size={14} />
+                          {gpsBusy ? "กำลังหา..." : "ใช้ GPS"}
                         </button>
-                      </section>
-                      <p className="money-note">
-                        <Icon name="info" size={14} />
-                        <span>ทุกศูนย์รับบริจาคเป็นเงินเท่านั้น ไม่รับสิ่งของ</span>
-                      </p>
-                      <div className="list-head">
-                        <h3>ศูนย์รับบริจาคใกล้คุณ</h3>
-                        <span>เรียงจากใกล้ไปไกล</span>
                       </div>
-                      <ol className="center-list">
-                        {nearestCenters.map((c, rank) => (
-                          <li key={c.id}>
+
+                      <div
+                        role="tablist"
+                        aria-label="ประเภทการช่วยเหลือ"
+                        className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface)] p-1 border border-[var(--line)]"
+                      >
+                        {(
+                          [
+                            ["money", "บริจาคเงิน"],
+                            ["items", `สิ่งของ (${itemNeeds.length})`],
+                            ["volunteer", `อาสา (${volunteerSignups.length})`],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={donateTab === id}
+                            onClick={() => setDonateTab(id)}
+                            className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
+                              donateTab === id
+                                ? "bg-[var(--yellow)] text-[#24231e] shadow-sm"
+                                : "text-[var(--muted)]"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {donateTab !== "volunteer" && (
+                        <div className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-3 py-2">
+                          <Icon name="search" size={14} />
+                          <input
+                            type="search"
+                            value={donateSearch}
+                            onChange={(e) => setDonateSearch(e.target.value)}
+                            placeholder={
+                              donateTab === "money"
+                                ? "ค้นหามูลนิธิ หรือเขต..."
+                                : "ค้นหาสิ่งของที่ขาด หรือมูลนิธิ..."
+                            }
+                            aria-label="ค้นหาศูนย์รับบริจาคหรือสิ่งของ"
+                            className="w-full bg-transparent text-[12px] outline-none"
+                          />
+                          {donateSearch && (
                             <button
                               type="button"
-                              id={`center-${c.id}`}
-                              className="center-card"
-                              onClick={() => setCenterId(c.id)}
+                              aria-label="ล้างคำค้นหา"
+                              onClick={() => setDonateSearch("")}
+                              className="text-[var(--muted)]"
                             >
-                              <span className="center-rank" aria-hidden="true">
-                                {rank + 1}
-                              </span>
-                              <span className="center-main">
-                                <strong>{c.name}</strong>
-                                <small>
-                                  <Icon name="pin" size={12} />
-                                  เขต{c.district} · ห่างจากคุณ {c.distance} กม.
-                                  {rank === 0 && <em className="nearest">ใกล้ที่สุด</em>}
-                                </small>
-                                <span className="meter" aria-hidden="true">
-                                  <i style={{ width: `${Math.min(100, (raised[c.id] / c.goal) * 100)}%` }} />
-                                </span>
-                                <span className="center-raised">
-                                  รับบริจาคแล้ว <b>{money(raised[c.id])}</b> บาท
-                                </span>
-                              </span>
-                              <Icon name="right" size={16} />
+                              <Icon name="close" size={13} />
                             </button>
-                          </li>
-                        ))}
-                      </ol>
-                      <p className="demo-note">ศูนย์รับบริจาค ที่อยู่ ระยะทาง และยอดเงินเป็นข้อมูลจำลองเพื่อสาธิตหน้าจอ</p>
+                          )}
+                        </div>
+                      )}
+
+                      {donateTab === "money" && (
+                        <>
+                          <section className="raised-card" aria-label="ยอดบริจาครวมทุกศูนย์">
+                            <span className="raised-label">ยอดบริจาครวมทุกศูนย์</span>
+                            <strong className="raised-total">
+                              <CountUp value={totalRaised} /> <small>บาท</small>
+                            </strong>
+                            <p>
+                              จากผู้ร่วมบริจาค {money(totalDonors)} คน · {centers.length} ศูนย์
+                            </p>
+                            <button
+                              type="button"
+                              className="raised-donate-cta"
+                              onClick={() => openDonateForm(sortedCenters[0].id)}
+                            >
+                              <Icon name="qr" size={15} />
+                              <span>เปิดหน้าบริจาค · สแกน QR Code</span>
+                              <Icon name="right" size={14} />
+                            </button>
+                          </section>
+                          <div className="list-head">
+                            <h3>ศูนย์รับบริจาคใกล้คุณ</h3>
+                            <span>
+                              {donateSearch.trim()
+                                ? `พบ ${filteredCenters.length} ศูนย์`
+                                : "เรียงตามระยะทางจริง"}
+                            </span>
+                          </div>
+                          {filteredCenters.length === 0 ? (
+                            <p className="rounded-xl border border-dashed border-[var(--line)] bg-[var(--surface)] px-3 py-5 text-center text-[12px] text-[var(--muted)]">
+                              ไม่พบมูลนิธิที่ตรงกับ “{donateSearch}”
+                            </p>
+                          ) : (
+                            <ol className="center-list">
+                              {filteredCenters.map((c, rank) => (
+                                <li key={c.id}>
+                                  <button
+                                    type="button"
+                                    id={`center-${c.id}`}
+                                    className="center-card"
+                                    onClick={() => setCenterId(c.id)}
+                                  >
+                                    <span className="center-rank" aria-hidden="true">
+                                      {rank + 1}
+                                    </span>
+                                    <span className="center-main">
+                                      <strong>{c.name}</strong>
+                                      <small>
+                                        <Icon name="pin" size={12} />
+                                        เขต{c.district} · ห่างจากคุณ {c.distance} กม.
+                                        {rank === 0 && !donateSearch.trim() && (
+                                          <em className="nearest">ใกล้ที่สุด</em>
+                                        )}
+                                      </small>
+                                      <span className="meter" aria-hidden="true">
+                                        <i
+                                          style={{
+                                            width: `${Math.min(100, (raised[c.id] / c.goal) * 100)}%`,
+                                          }}
+                                        />
+                                      </span>
+                                      <span className="center-raised">
+                                        รับบริจาคแล้ว <b>{money(raised[c.id])}</b> บาท
+                                      </span>
+                                    </span>
+                                    <Icon name="right" size={16} />
+                                  </button>
+                                </li>
+                              ))}
+                            </ol>
+                          )}
+                          <p className="demo-note">
+                            ศูนย์รับบริจาค ที่อยู่ และยอดเงินเป็นข้อมูลจำลองเพื่อสาธิตหน้าจอ · ระยะทางคำนวณด้วยสูตร Haversine
+                          </p>
+                        </>
+                      )}
+
+                      {donateTab === "items" && (
+                        <InKindDonationPanel
+                          needs={itemNeeds}
+                          centers={sortedCenters}
+                          query={donateSearch}
+                          pledges={itemPledges}
+                          onAddPledge={addItemPledge}
+                          onTogglePledgeStatus={togglePledgeStatus}
+                          onDeletePledge={deletePledge}
+                        />
+                      )}
+
+                      {donateTab === "volunteer" && (
+                        <VolunteerPanel
+                          defaultName={name}
+                          defaultProvince={userLocation.province ?? province}
+                          provinceNames={provinceNames}
+                          signups={volunteerSignups}
+                          onAddSignup={(entry) => setVolunteerSignups((all) => [entry, ...all])}
+                          onDeleteSignup={(id) =>
+                            setVolunteerSignups((all) => all.filter((v) => v.id !== id))
+                          }
+                        />
+                      )}
                     </div>
                   </div>
                 )}
@@ -2319,9 +2941,22 @@ function App() {
                         <h4>บริจาคเงินให้ศูนย์นี้</h4>
                         <p className="money-note">
                           <Icon name="info" size={14} />
-                          <span>ศูนย์นี้รับบริจาคเป็นเงินเท่านั้น ไม่รับสิ่งของ และต้นแบบนี้ไม่มีการชำระเงินจริง</span>
+                          <span>ต้นแบบนี้ไม่มีการชำระเงินจริง ยอดเงินอัปเดตและบันทึกไว้ในเครื่อง</span>
                         </p>
                         {renderAmountControls("donation-amount", "amount-help")}
+                        {itemNeeds.some((n) => n.centerId === center.id) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDonateSearch(center.name);
+                              setDonateTab("items");
+                              setCenterId(null);
+                            }}
+                            className="mt-2.5 w-full rounded-xl border border-[#e8c658] bg-[var(--pale)] py-2 text-[11.5px] font-extrabold text-[var(--accent-ink)]"
+                          >
+                            ดูรายการสิ่งของที่มูลนิธินี้ขาดแคลน →
+                          </button>
+                        )}
                       </section>
                     </div>
                     <div className="donate-bar">
@@ -2371,7 +3006,7 @@ function App() {
                             value={center.id}
                             onChange={(e) => setCenterId(Number(e.target.value))}
                           >
-                            {nearestCenters.map((c) => (
+                            {sortedCenters.map((c) => (
                               <option key={c.id} value={c.id}>
                                 {c.name} ({c.distance} กม.)
                               </option>
@@ -2388,7 +3023,7 @@ function App() {
                         <h4>ระบุจำนวนเงินบริจาค</h4>
                         <p className="money-note">
                           <Icon name="info" size={14} />
-                          <span>รับบริจาคเป็นเงินเท่านั้น · เมื่อกดบริจาคจะแสดง QR Code ตัวอย่าง</span>
+                          <span>เมื่อกดบริจาคจะแสดง QR Code ตัวอย่าง · ยอดเงินและประวัติบันทึกในเครื่อง</span>
                         </p>
                         {renderAmountControls("donate-page-amount", "donate-page-amount-help")}
                       </section>
@@ -2551,7 +3186,11 @@ function App() {
                               <Icon name="check" size={11} />
                             </span>
                           </h3>
-                          <p>สมาชิกผู้แบ่งปัน</p>
+                          <p>
+                            {volunteerSignups.length > 0
+                              ? `อาสาสมัครปันใจ (${volunteerSignups.length} บทบาท)`
+                              : "สมาชิกผู้แบ่งปัน"}
+                          </p>
                         </div>
                       </div>
                       <button
@@ -2574,30 +3213,176 @@ function App() {
                         </div>
                         <div>
                           <Icon name="check" size={18} />
-                          <span>จำนวนครั้งที่บริจาค</span>
+                          <span>เงิน / สิ่งของ</span>
                           <strong>
-                            <CountUp value={history.length} /> <small>ครั้ง</small>
+                            <CountUp value={history.length} /> <small>ครั้ง</small> · {itemPledges.length}{" "}
+                            <small>ชิ้น</small>
                           </strong>
                         </div>
                       </div>
-                      <h3 className="history-title">ประวัติการบริจาคของฉัน</h3>
-                      <div className="history-list">
-                        {history.map((h, i) => (
-                          <div
-                            className="history-card"
-                            key={`${h.org}|${h.date}|${h.amount}|${history.slice(i + 1).filter((x) => x.org === h.org && x.date === h.date && x.amount === h.amount).length}`}
+                      <div className="grid grid-cols-3 gap-1.5 px-4 pb-2">
+                        <button
+                          type="button"
+                          onClick={() => openEmergency("sos")}
+                          className="rounded-xl border border-[var(--line)] bg-[var(--soft)] p-2 text-center"
+                        >
+                          <strong className="block text-[15px] font-extrabold text-[#dc2626]">
+                            {activeSosList.length}
+                          </strong>
+                          <span className="text-[10px] font-semibold text-[var(--muted)]">
+                            SOS เปิดอยู่
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEmergency("bag")}
+                          className="rounded-xl border border-[var(--line)] bg-[var(--soft)] p-2 text-center"
+                        >
+                          <strong className="block text-[15px] font-extrabold text-[var(--accent-ink)]">
+                            {bagItems.length
+                              ? `${Math.round((bagItems.filter((i) => bagChecked.includes(i.id)).length / bagItems.length) * 100)}%`
+                              : "0%"}
+                          </strong>
+                          <span className="text-[10px] font-semibold text-[var(--muted)]">
+                            กระเป๋า 72 ชม.
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDonateTab("volunteer");
+                            go(3);
+                          }}
+                          className="rounded-xl border border-[var(--line)] bg-[var(--soft)] p-2 text-center"
+                        >
+                          <strong className="block text-[15px] font-extrabold text-[#166534]">
+                            {volunteerSignups.length}
+                          </strong>
+                          <span className="text-[10px] font-semibold text-[var(--muted)]">
+                            งานอาสา
+                          </span>
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between px-4 pb-1.5">
+                        <h3 className="history-title" style={{ padding: 0, margin: 0 }}>
+                          ประวัติกิจกรรมของฉัน
+                        </h3>
+                        <span className="text-[10px] text-[var(--muted)]">บันทึกในเครื่องแล้ว</span>
+                      </div>
+                      <div className="mx-4 mb-2 grid grid-cols-4 gap-1 rounded-xl bg-[var(--soft)] p-1">
+                        {(
+                          [
+                            ["money", `เงิน (${history.length})`],
+                            ["items", `ของ (${itemPledges.length})`],
+                            ["volunteer", `อาสา (${volunteerSignups.length})`],
+                            ["sos", `SOS (${sosRequests.length})`],
+                          ] as const
+                        ).map(([id, label]) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setAccountTab(id)}
+                            className={`rounded-lg py-1 text-[10px] font-bold ${
+                              accountTab === id
+                                ? "bg-[var(--surface)] text-[var(--text)] shadow-sm"
+                                : "text-[var(--muted)]"
+                            }`}
                           >
-                            <div className="history-icon">
-                              <Icon name="heart" size={16} />
-                            </div>
-                            <div>
-                              <strong>{h.org}</strong>
-                              <p>บริจาคเงิน · {money(h.amount)} บาท</p>
-                              <small>{h.date}</small>
-                              <span className="history-status">{h.status}</span>
-                            </div>
-                          </div>
+                            {label}
+                          </button>
                         ))}
+                      </div>
+                      <div className="history-list">
+                        {accountTab === "money" &&
+                          history.map((h, i) => (
+                            <div
+                              className="history-card"
+                              key={`${h.org}|${h.date}|${h.amount}|${history.slice(i + 1).filter((x) => x.org === h.org && x.date === h.date && x.amount === h.amount).length}`}
+                            >
+                              <div className="history-icon">
+                                <Icon name="heart" size={16} />
+                              </div>
+                              <div>
+                                <strong>{h.org}</strong>
+                                <p>บริจาคเงิน · {money(h.amount)} บาท</p>
+                                <small>{h.date}</small>
+                                <span className="history-status">{h.status}</span>
+                              </div>
+                            </div>
+                          ))}
+                        {accountTab === "items" &&
+                          (itemPledges.length === 0 ? (
+                            <p className="rounded-xl border border-dashed border-[var(--line)] bg-[var(--surface)] px-3 py-4 text-center text-[11.5px] text-[var(--muted)]">
+                              ยังไม่มีรายการนัดบริจาคสิ่งของ
+                            </p>
+                          ) : (
+                            itemPledges.map((p) => (
+                              <div className="history-card" key={p.id}>
+                                <div className="history-icon">
+                                  <Icon name="box" size={16} />
+                                </div>
+                                <div>
+                                  <strong>{p.itemName}</strong>
+                                  <p>
+                                    {p.centerName} · {p.qty} {p.unit}
+                                  </p>
+                                  <small>นัดส่งมอบ: {p.dropoffDate}</small>
+                                  <span className="history-status">{p.status}</span>
+                                </div>
+                              </div>
+                            ))
+                          ))}
+                        {accountTab === "volunteer" &&
+                          (volunteerSignups.length === 0 ? (
+                            <p className="rounded-xl border border-dashed border-[var(--line)] bg-[var(--surface)] px-3 py-4 text-center text-[11.5px] text-[var(--muted)]">
+                              ยังไม่ได้ลงทะเบียนอาสาสมัคร
+                            </p>
+                          ) : (
+                            volunteerSignups.map((v) => (
+                              <div className="history-card" key={v.id}>
+                                <div className="history-icon">
+                                  <Icon name="user" size={16} />
+                                </div>
+                                <div>
+                                  <strong>{v.role}</strong>
+                                  <p>
+                                    {v.province} · {v.availability}
+                                  </p>
+                                  <small>{v.createdAt}</small>
+                                  <span className="history-status">{v.status}</span>
+                                </div>
+                              </div>
+                            ))
+                          ))}
+                        {accountTab === "sos" &&
+                          (sosRequests.length === 0 ? (
+                            <p className="rounded-xl border border-dashed border-[var(--line)] bg-[var(--surface)] px-3 py-4 text-center text-[11.5px] text-[var(--muted)]">
+                              ยังไม่มีรายการขอความช่วยเหลือ SOS
+                            </p>
+                          ) : (
+                            sosRequests.map((r) => (
+                              <button
+                                type="button"
+                                key={r.id}
+                                onClick={() => viewSosOnMap(r)}
+                                className="history-card w-full text-left"
+                              >
+                                <div className="history-icon">
+                                  <Icon name="alert" size={16} />
+                                </div>
+                                <div>
+                                  <strong>
+                                    {r.id} · {r.province}
+                                  </strong>
+                                  <p>
+                                    {r.peopleCount} คน · {r.note}
+                                  </p>
+                                  <small>{r.createdAt}</small>
+                                  <span className="history-status">{r.status}</span>
+                                </div>
+                              </button>
+                            ))
+                          ))}
                       </div>
                       <div className="menu-list">
                         {[
@@ -2652,6 +3437,13 @@ function App() {
                                         required
                                       />
                                     </label>
+                                    <button
+                                      type="button"
+                                      onClick={() => requestGps(false)}
+                                      className="secondary-btn mb-2 w-full"
+                                    >
+                                      {gpsBusy ? "กำลังค้นหาพิกัด..." : "ดึงพิกัด GPS ปัจจุบัน"}
+                                    </button>
                                     <button className="primary">บันทึก</button>
                                   </form>
                                 ),
@@ -2679,6 +3471,29 @@ function App() {
                                 ),
                               }),
                           },
+                          {
+                            title: "รีเซ็ตข้อมูลตัวอย่างทั้งหมด",
+                            icon: "reset",
+                            action: () =>
+                              setModal({
+                                title: "รีเซ็ตข้อมูลตัวอย่าง?",
+                                body: (
+                                  <div className="space-y-3">
+                                    <p>
+                                      ลบข้อมูลที่บันทึกในเครื่องทั้งหมด (ประวัติบริจาค หมุด SOS อาสาสมัคร
+                                      และกระเป๋าฉุกเฉิน) เพื่อกลับไปค่าเริ่มต้นสำหรับสาธิต
+                                    </p>
+                                    <button
+                                      type="button"
+                                      className="primary w-full"
+                                      onClick={resetAllPrototypeData}
+                                    >
+                                      ยืนยันรีเซ็ตข้อมูล
+                                    </button>
+                                  </div>
+                                ),
+                              }),
+                          },
                           { title: "ออกจากระบบ", icon: "login", action: () => go(0) },
                         ].map((m) => (
                           <button key={m.title} onClick={m.action}>
@@ -2691,20 +3506,77 @@ function App() {
                     </div>
                   </>
                 )}
+                {screen === 5 && (
+                  <EmergencyHub
+                    tab={emergencyTab}
+                    onTab={setEmergencyTab}
+                    defaultName={name}
+                    defaultProvince={sosDraftProvince ?? userLocation.province ?? province}
+                    defaultDisaster={disaster}
+                    provinceNames={provinceNames}
+                    disasters={disasters}
+                    userLocation={userLocation}
+                    gpsBusy={gpsBusy}
+                    gpsMessage={gpsMessage}
+                    onRequestGps={() => requestGps(false)}
+                    sosRequests={sosRequests}
+                    onAddSos={addSosRequest}
+                    onCycleSosStatus={cycleSosStatus}
+                    onDeleteSos={deleteSosRequest}
+                    onViewSosOnMap={viewSosOnMap}
+                    bagItems={bagItems}
+                    bagChecked={bagChecked}
+                    onToggleBagItem={(id) =>
+                      setBagChecked((cur) =>
+                        cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
+                      )
+                    }
+                    onAddBagItem={(label, category) =>
+                      setBagItems((all) => [
+                        ...all,
+                        { id: `custom-${Date.now()}`, label, category, custom: true },
+                      ])
+                    }
+                    onDeleteBagItem={(id) => {
+                      setBagItems((all) => all.filter((item) => item.id !== id));
+                      setBagChecked((cur) => cur.filter((x) => x !== id));
+                    }}
+                    onResetBag={() => {
+                      setBagItems(defaultBagItems);
+                      setBagChecked([]);
+                    }}
+                  />
+                )}
               </div>
               {screen !== 0 && (
                 <nav className="bottom-nav" aria-label="เมนูหลัก">
-                  {["หน้าแรก", "ข่าวสาร", "บริจาค", "บัญชีของฉัน"].map((label, i) => (
+                  {(
+                    [
+                      { label: "หน้าแรก", target: 1, icon: "home" },
+                      { label: "ข่าวสาร", target: 2, icon: "news" },
+                      { label: "บริจาค", target: 3, icon: "heart" },
+                      { label: "ฉุกเฉิน", target: 5, icon: "shield", badge: activeSosList.length },
+                      { label: "บัญชี", target: 4, icon: "user" },
+                    ] as { label: string; target: number; icon: string; badge?: number }[]
+                  ).map((item) => (
                     <button
-                      className={screen === i + 1 ? "active" : ""}
-                      aria-current={screen === i + 1 ? "page" : undefined}
-                      key={label}
-                      onClick={() => go(i + 1)}
+                      className={screen === item.target ? "active" : ""}
+                      aria-current={screen === item.target ? "page" : undefined}
+                      key={item.label}
+                      onClick={() => go(item.target)}
                     >
-                      <span>
-                        <Icon name={["home", "news", "heart", "user"][i]} size={19} />
+                      <span className="relative">
+                        <Icon name={item.icon} size={18} />
+                        {item.badge !== undefined && item.badge > 0 && (
+                          <b
+                            aria-label={`${item.badge} เคส SOS เปิดอยู่`}
+                            className="absolute -top-0.5 right-0.5 grid h-3.5 min-w-[14px] place-items-center rounded-full bg-[#dc2626] px-1 text-[8px] font-extrabold text-white"
+                          >
+                            {item.badge}
+                          </b>
+                        )}
                       </span>
-                      {label}
+                      {item.label}
                     </button>
                   ))}
                 </nav>
@@ -2730,6 +3602,14 @@ function App() {
               )}
               {chatOpen && (
                 <ChatPanel
+                  context={{
+                    province: provinceTitle,
+                    disasterName: disasters[disaster],
+                    riskLabel: riskLabels[severity],
+                    nearestCenterName: sortedCenters[0].name,
+                    nearestCenterKm: sortedCenters[0].distance,
+                    activeSosCount: activeSosList.length,
+                  }}
                   onClose={() => {
                     setChatOpen(false);
                     chatButtonRef.current?.focus();
@@ -2826,36 +3706,50 @@ function App() {
   );
 }
 
+type ChatContext = {
+  province: string;
+  disasterName: string;
+  riskLabel: string;
+  nearestCenterName: string;
+  nearestCenterKm: number;
+  activeSosCount: number;
+};
+
 const chatExamples = [
   {
-    question: "เข้าสู่ระบบอย่างไร",
-    topic: /ล็อกอิน|เข้าสู่ระบบ|สมัคร|รหัสผ่าน/,
-    reply: "กรอกอีเมลหรือเบอร์โทรกับรหัสผ่าน แล้วกด «เข้าสู่ระบบ» หรือเลือก LINE, Facebook, Google ได้ค่ะ ต้นแบบนี้ใช้ข้อมูลสมมติ ไม่ต้องใช้บัญชีจริงนะคะ",
+    question: "สายด่วนฉุกเฉิน",
+    topic: /สายด่วน|โทร|1669|1784|191|199/,
+    reply: "เบอร์ฉุกเฉินสำคัญ: 1669 (การแพทย์ฉุกเฉิน), 1784 (ปภ. แจ้งภัยพิบัติ), 191 (ตำรวจ), 199 (ดับเพลิง/กู้ภัย) กดโทรหรือคัดลอกได้ที่แท็บ «ฉุกเฉิน» ค่ะ",
+  },
+  {
+    question: "ขอความช่วยเหลือ SOS",
+    topic: /sos|ฉุกเฉิน|ขอความช่วยเหลือ|ติดค้าง/i,
+    reply: "ไปที่เมนู «ฉุกเฉิน» หรือปุ่ม SOS มุมบนของหน้าแผนที่ กรอกจำนวนคน ความเร่งด่วน และแนบพิกัด GPS เพื่อปักหมุดขอความช่วยเหลือได้เลยค่ะ (ระบบต้นแบบเก็บในเครื่อง)",
+  },
+  {
+    question: "บริจาคสิ่งของ/อาสา",
+    topic: /บริจาค|สิ่งของ|อาสา/,
+    reply:
+      "เข้าเมนู «บริจาค» แล้วเลือกแท็บ «บริจาคเงิน» (สแกน QR จำลอง), «สิ่งของ» (นัดส่งมอบของที่ขาด), หรือ «อาสา» เพื่อลงทะเบียนช่วยงานได้เลยค่ะ",
   },
   {
     question: "ดูความเสี่ยงจังหวัด",
     topic: /เสี่ยง|จังหวัด|อุทกภัย|น้ำท่วม|แผ่นดินไหว|พายุ|ดินถล่ม/,
-    reply: "แตะจังหวัดบนแผนที่ หรือเลือกชื่อจังหวัดจากเมนูด้านบน เพื่อดูระดับความเสี่ยงตามประเภทภัยพิบัติค่ะ",
+    reply: "แตะจังหวัดบนแผนที่ หรือกดปุ่มแว่นขยายเพื่อค้นหาชื่อจังหวัด/ภาค และดูคู่มือเอาตัวรอดได้ในแท็บ «ฉุกเฉิน» ค่ะ",
   },
   {
-    question: "หาจุดช่วยเหลือ",
-    topic: /ช่วยเหลือ|เส้นทาง|ฉุกเฉิน/,
-    reply: "โยนคนปักหมุดในจังหวัดที่ต้องการ แล้วกด «นำทางไปจุดช่วยเหลือ» เพื่อดูเส้นทางตัวอย่างนะคะ แผนที่นี้ไม่ใช่ข้อมูลสำหรับใช้เดินทางจริงค่ะ",
-  },
-  {
-    question: "บริจาคอย่างไร",
-    topic: /บริจาค/,
-    reply:
-      "ไปที่เมนู «บริจาค» สามารถกดเปิดหน้าบริจาค หรือแตะศูนย์รับบริจาคที่ต้องการเพื่อดูรายละเอียด ระบุจำนวนเงิน แล้วกดบริจาคเพื่อสแกน QR Code ตัวอย่างได้เลยค่ะ ทุกศูนย์รับบริจาคเป็นเงินเท่านั้น และต้นแบบนี้ไม่มีการชำระเงินจริง",
+    question: "กระเป๋าฉุกเฉิน",
+    topic: /กระเป๋า|เช็กลิสต์|เตรียม/,
+    reply: "เปิดเมนู «ฉุกเฉิน → กระเป๋า» เพื่อติ๊กรายการเตรียมพร้อม 72 ชั่วโมง 12 อย่าง และเพิ่มรายการของจำเป็นเองได้ค่ะ ข้อมูลจะถูกบันทึกอัตโนมัติในเครื่อง",
   },
 ];
 
-function ChatPanel({ onClose }: { onClose: () => void }) {
+function ChatPanel({ onClose, context }: { onClose: () => void; context: ChatContext }) {
   const [draft, setDraft] = useState("");
   const [messages, setMessages] = useState([
     {
       fromUser: false,
-      text: "สวัสดีค่ะ ผู้ช่วยปันใจช่วยแนะนำวิธีดูความเสี่ยง หาจุดช่วยเหลือ หรือทดลองบริจาคได้ค่ะ อยากเริ่มจากเรื่องไหนคะ?",
+      text: `สวัสดีค่ะ ตอนนี้${context.province} (${context.disasterName}) อยู่ในระดับ «${context.riskLabel}» และศูนย์ใกล้สุดคือ ${context.nearestCenterName} (${context.nearestCenterKm} กม.) อยากสอบถามเรื่องไหนคะ?`,
     },
   ]);
   const logRef = useRef<HTMLDivElement>(null);
@@ -2868,10 +3762,14 @@ function ChatPanel({ onClose }: { onClose: () => void }) {
   function send(text: string, reply?: string) {
     const message = text.trim();
     if (!message) return;
+    const dynamicReply = /ตอนนี้|ใกล้|เสี่ยง/.test(message)
+      ? `ข้อมูลปัจจุบันในแอป: ${context.province} (${context.disasterName}) = ${context.riskLabel} · ศูนย์ใกล้สุดคือ ${context.nearestCenterName} ห่าง ${context.nearestCenterKm} กม. · มี SOS เปิดอยู่ ${context.activeSosCount} เคสค่ะ`
+      : undefined;
     const answer =
       reply ??
+      dynamicReply ??
       chatExamples.find(({ topic }) => topic.test(message))?.reply ??
-      "นี่เป็นบทสนทนาจำลองค่ะ ลองเลือกหัวข้อแนะนำด้านล่างเพื่อดูตัวอย่างคำตอบนะคะ";
+      "นี่เป็นบทสนทนาจำลองค่ะ ลองเลือกหัวข้อแนะนำด้านล่าง หรือถามเรื่องความเสี่ยงตอนนี้ สายด่วน หรือ SOS นะคะ";
     setMessages((current) => [
       ...current,
       { fromUser: true, text: message },
