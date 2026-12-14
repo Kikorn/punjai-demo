@@ -15,6 +15,12 @@ import {
   thaiRegionOf,
 } from "./thailandGeo";
 import {
+  fetchMultiAgencyFeed,
+  isFeedFresh,
+  readCachedFeed,
+  type AggregatedFeed,
+} from "./disasterAggregator";
+import {
   WorldMap,
   color as hazardColor,
   continentById,
@@ -944,6 +950,26 @@ function App() {
   const [signup, setSignup] = useState(false);
   const [showPass, setShowPass] = useState(false);
   const [modal, setModal] = useState<{ title: string; body: ReactNode } | null>(null);
+  const [dataMode, setDataMode] = usePersistedState<"live" | "demo">("dataMode", "live");
+  const [liveFeed, setLiveFeed] = useState<AggregatedFeed | null>(() => readCachedFeed());
+  const [liveLoading, setLiveLoading] = useState(false);
+
+  async function refreshLiveFeed(loc = userLocation) {
+    setLiveLoading(true);
+    try {
+      const prov = resolveProvinceFromLatLon(loc.lat, loc.lon).province ?? loc.province;
+      const next = await fetchMultiAgencyFeed({ lat: loc.lat, lon: loc.lon, province: prov });
+      setLiveFeed(next);
+    } finally {
+      setLiveLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!isFeedFresh(liveFeed)) {
+      void refreshLiveFeed();
+    }
+  }, []);
 
   useEffect(() => {
     if (splash === "done") return;
@@ -1014,6 +1040,7 @@ function App() {
         };
         setUserLocation(next);
         setGpsBusy(false);
+        void refreshLiveFeed(next);
         setGpsMessage(
           mapped.province
             ? `GPS จริง · ${mapped.province} (±${Math.round(pos.coords.accuracy)} ม.)`
@@ -1117,6 +1144,85 @@ function App() {
         n.id === target.needId ? { ...n, received: Math.max(0, n.received - target.qty) } : n,
       ),
     );
+  }
+  function openDataSourcesModal() {
+    const okCount = liveFeed?.agencies.filter((a) => a.status === "ok").length ?? 0;
+    const sampleMetric = liveFeed?.stationMetrics[resolvedUserProvince ?? province];
+    setModal({
+      title: "ศูนย์รวมข้อมูลหลายหน่วยงาน",
+      body: (
+        <div className="space-y-2.5 text-[11.5px]">
+          <p className="rounded-xl border border-[#e8c658] bg-[var(--pale)] px-2.5 py-2 font-semibold text-[var(--accent-ink)]">
+            ระบบดึงข้อมูลสาธารณะจาก {okCount || 3} หน่วยงาน (Fetch → Normalize → จับคู่ 77 จังหวัด →
+            แคชในเครื่อง)
+          </p>
+
+          <div className="space-y-1.5">
+            {(liveFeed?.agencies ?? []).map((ag) => (
+              <div
+                key={ag.id}
+                className="flex items-start justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--soft)] p-2.5"
+              >
+                <div className="min-w-0">
+                  <strong className="block text-[12px] font-extrabold">{ag.name}</strong>
+                  <span className="block text-[10.5px] text-[var(--muted)]">{ag.role}</span>
+                  <span className="mt-0.5 block text-[10.5px] font-semibold">{ag.detail}</span>
+                </div>
+                <span
+                  className={`flex-none rounded-full px-2 py-0.5 text-[9.5px] font-extrabold ${
+                    ag.status === "ok"
+                      ? "bg-[#dcfce7] text-[#166534]"
+                      : "bg-[#fee2e2] text-[#991b1b]"
+                  }`}
+                >
+                  {ag.status === "ok" ? "ปกติ" : "ออฟไลน์"}
+                </span>
+              </div>
+            ))}
+            <div className="flex items-start justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--soft)] p-2.5">
+              <div>
+                <strong className="block text-[12px] font-extrabold">ปภ. / ชุดจำลองสาธิต</strong>
+                <span className="block text-[10.5px] text-[var(--muted)]">
+                  ใช้สลับดูสถานการณ์จำลองระดับสูงสำหรับพรีเซนต์งาน
+                </span>
+              </div>
+              <span className="flex-none rounded-full bg-[var(--pale)] px-2 py-0.5 text-[9.5px] font-extrabold text-[var(--accent-ink)]">
+                พร้อมใช้
+              </span>
+            </div>
+          </div>
+
+          {sampleMetric && (
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2.5">
+              <strong className="text-[11px] font-extrabold">
+                ค่าที่อ่านได้ล่าสุด ({resolvedUserProvince ?? province})
+              </strong>
+              <p className="mt-0.5 text-[11px] text-[var(--muted)]">
+                ฝน {sampleMetric.rainMm} มม. · สะสม 3 วัน {sampleMetric.rain3dMm} มม. · ลม{" "}
+                {sampleMetric.windKmh} กม./ชม. · น้ำท่า {sampleMetric.dischargeM3s} ม.³/วิ
+              </p>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <span className="text-[10px] text-[var(--muted)]">
+              อัปเดตล่าสุด: {liveFeed ? `${liveFeed.fetchedLabel} น.` : "ยังไม่ได้ซิงค์"}
+            </span>
+            <button
+              type="button"
+              disabled={liveLoading}
+              onClick={() => {
+                void refreshLiveFeed();
+                setModal(null);
+              }}
+              className="rounded-xl bg-[var(--yellow)] px-3 py-1.5 text-[11.5px] font-extrabold text-[#24231e] disabled:opacity-60"
+            >
+              {liveLoading ? "กำลังซิงค์..." : "ซิงค์ข้อมูลใหม่"}
+            </button>
+          </div>
+        </div>
+      ),
+    });
   }
   function openDonateForm(preferredId?: number) {
     if (splash === "pocket" || splash === "thumbs") setSplash("fading");
@@ -1251,9 +1357,35 @@ function App() {
       (p) => p.toLowerCase().includes(q) || thaiRegionOf(p).toLowerCase().includes(q),
     );
   }, [mapSearchQuery]);
+  const allNewsItems = useMemo(() => {
+    if (dataMode !== "live" || !liveFeed) return news;
+    const liveCards: NewsItem[] = [];
+    for (const q of liveFeed.thailandQuakes.slice(0, 3)) {
+      liveCards.push({
+        title: `ข้อมูลสด USGS: ${q.title}${q.province ? ` (ใกล้${q.province})` : ""}`,
+        source: "USGS · สด",
+        time: q.timeLabel,
+        cat: "แผ่นดินไหว",
+        body: `รายงานแผ่นดินไหวขนาด ${q.mag.toFixed(1)} พิกัด ${q.lat.toFixed(2)}, ${q.lon.toFixed(2)} ดึงอัตโนมัติจาก USGS Earthquake GeoJSON Feed`,
+      });
+    }
+    const topWeather = Object.values(liveFeed.stationMetrics).sort(
+      (a, b) => Math.max(...b.risks) - Math.max(...a.risks) || b.rain3dMm - a.rain3dMm,
+    )[0];
+    if (topWeather) {
+      liveCards.push({
+        title: `สรุปอากาศและน้ำท่าล่าสุด: ${topWeather.province} (ฝน 3 วัน ${topWeather.rain3dMm} มม.)`,
+        source: "Open-Meteo & GloFAS · สด",
+        time: `อัปเดต ${liveFeed.fetchedLabel} น.`,
+        cat: topWeather.risks[0] >= 2 ? "น้ำท่วม" : "ประกาศเตือนภัย",
+        body: `ฝนปัจจุบัน ${topWeather.rainMm} มม. · ฝนสะสม 3 วัน ${topWeather.rain3dMm} มม. · ความเร็วลม ${topWeather.windKmh} กม./ชม. · อัตราการไหลน้ำท่า ${topWeather.dischargeM3s} ม.³/วินาที (ค่าเฉลี่ย ${topWeather.dischargeMeanM3s} ม.³/วินาที)`,
+      });
+    }
+    return [...liveCards, ...news];
+  }, [dataMode, liveFeed]);
   const filteredNews = useMemo(() => {
     const q = newsSearch.trim().toLowerCase();
-    return news
+    return allNewsItems
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => {
         if (filter !== "ทั้งหมด" && filter !== item.cat) return false;
@@ -1265,7 +1397,7 @@ function App() {
           item.cat.toLowerCase().includes(q)
         );
       });
-  }, [filter, newsSearch]);
+  }, [allNewsItems, filter, newsSearch]);
   const totalRaised = raised.reduce((sum, v) => sum + v, 0);
   const totalDonors = donors.reduce((sum, v) => sum + v, 0);
   const center = centerId === null ? null : (dynamicCenters.find((c) => c.id === centerId) ?? null);
@@ -1273,10 +1405,18 @@ function App() {
   const myGift = center ? history.find((h) => h.org === center.name) : undefined;
   const risksByProvince = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const p of provinceMetas) map[p.name] = riskFor(p.name, disaster);
+    for (const p of provinceMetas) {
+      if (dataMode === "live" && liveFeed?.stationMetrics[p.name]) {
+        map[p.name] = liveFeed.stationMetrics[p.name].risks[disaster] ?? 0;
+      } else {
+        map[p.name] = riskFor(p.name, disaster);
+      }
+    }
     return map;
-  }, [disaster]);
-  const severity = riskFor(province, disaster);
+  }, [disaster, dataMode, liveFeed]);
+  const severity = risksByProvince[province] ?? riskFor(province, disaster);
+  const liveProvinceMetric =
+    dataMode === "live" ? (liveFeed?.stationMetrics[province] ?? null) : null;
   // the chosen pin if it is in this province, otherwise the newest pin there
   const navPin = sheet
     ? (pins.find((p) => p.id === activePin && p.province === province) ??
@@ -1547,14 +1687,24 @@ function App() {
                             setModal({
                               title: "การแจ้งเตือนภัย",
                               body: (
-                                <>
+                                <div className="space-y-2 text-[12px]">
+                                  {liveFeed && liveFeed.thailandQuakes.length > 0 && (
+                                    <div className="rounded-xl border border-[#fcd34d] bg-[#fffbeb] p-2.5 text-[#92400e]">
+                                      <strong className="block text-[11px]">
+                                        USGS สด: พบแผ่นดินไหวใกล้ไทย {liveFeed.thailandQuakes.length} ครั้ง (7 วัน)
+                                      </strong>
+                                      <p className="mt-0.5 text-[11px]">
+                                        ล่าสุด: {liveFeed.thailandQuakes[0].title} ({liveFeed.thailandQuakes[0].timeLabel})
+                                      </p>
+                                    </div>
+                                  )}
                                   <span className="risk">ประกาศตัวอย่าง</span>
                                   <p>เฝ้าระวังระดับน้ำปิงในจังหวัดเชียงใหม่ โปรดติดตามประกาศจากหน่วยงานท้องถิ่น</p>
-                                  <p className="mt-2 text-[11px] text-[var(--muted)]">
+                                  <p className="text-[11px] text-[var(--muted)]">
                                     สถานะการแจ้งเตือน: {alerts ? "เปิดอยู่" : "ปิดอยู่"} · SOS ที่รอช่วยเหลือ{" "}
                                     {activeSosList.length} เคส
                                   </p>
-                                </>
+                                </div>
                               ),
                             })
                           }
@@ -1564,7 +1714,7 @@ function App() {
                         </button>
                       </div>,
                     )}
-                    <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-2 grid flex-none grid-cols-2 gap-1 rounded-xl bg-[var(--soft)] p-1">
+                    <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-1.5 grid flex-none grid-cols-2 gap-1 rounded-xl bg-[var(--soft)] p-1">
                       {["ประเทศไทย", "ทั่วโลก"].map((label, i) => (
                         <button
                           key={label}
@@ -1581,6 +1731,60 @@ function App() {
                           {label}
                         </button>
                       ))}
+                    </div>
+                    <div className="mx-4 mb-1.5 flex flex-none items-center justify-between gap-1.5 text-[10.5px]">
+                      <div
+                        role="group"
+                        aria-label="แหล่งข้อมูลภัยพิบัติ"
+                        className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--soft)] p-0.5"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={dataMode === "live"}
+                          onClick={() => setDataMode("live")}
+                          className={`rounded-md px-2 py-0.5 font-bold ${
+                            dataMode === "live"
+                              ? "bg-[#16a34a] text-white"
+                              : "text-[var(--muted)]"
+                          }`}
+                        >
+                          ข้อมูลจริง
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={dataMode === "demo"}
+                          onClick={() => setDataMode("demo")}
+                          className={`rounded-md px-2 py-0.5 font-bold ${
+                            dataMode === "demo"
+                              ? "bg-[var(--yellow)] text-[#24231e]"
+                              : "text-[var(--muted)]"
+                          }`}
+                        >
+                          จำลอง
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={openDataSourcesModal}
+                        className="flex min-w-0 items-center gap-1 truncate rounded-lg border border-[var(--line)] bg-[var(--soft)] px-2 py-1 font-bold text-[var(--text)] hover:bg-[var(--pale)]"
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 flex-none rounded-full ${
+                            liveLoading
+                              ? "bg-[#eab308]"
+                              : liveFeed?.agencies.some((a) => a.status === "ok")
+                                ? "bg-[#16a34a]"
+                                : "bg-[#9ca3af]"
+                          }`}
+                        />
+                        <span className="truncate">
+                          {liveLoading
+                            ? "กำลังซิงค์ 3 หน่วยงาน..."
+                            : liveFeed
+                              ? `3 หน่วยงาน · ${liveFeed.fetchedLabel}`
+                              : "ดูแหล่งข้อมูล"}
+                        </span>
+                      </button>
                     </div>
                     <div className="disaster-control" style={scope ? { display: "none" } : undefined}>
                       <label>
@@ -1619,7 +1823,7 @@ function App() {
                             </option>
                             {provinceNames.map((name) => (
                               <option key={name} value={name}>
-                                {name} · {riskLabels[riskFor(name, disaster)]}
+                                {name} · {riskLabels[risksByProvince[name] ?? 0]}
                               </option>
                             ))}
                           </select>
@@ -1671,7 +1875,7 @@ function App() {
                               </p>
                             ) : (
                               filteredProvinceNames.slice(0, 12).map((pName) => {
-                                const sev = riskFor(pName, disaster);
+                                const sev = risksByProvince[pName] ?? 0;
                                 return (
                                   <button
                                     key={pName}
@@ -1796,16 +2000,24 @@ function App() {
                         <span className="grab" />
                         <div className="sheet-top">
                           <div className="sheet-kicker">
-                            <span /> สถานการณ์ในทวีป · ข้อมูลจำลอง
+                            <span />{" "}
+                            {dataMode === "live" && liveFeed
+                              ? "สถานการณ์ในทวีป · USGS สด + จำลอง"
+                              : "สถานการณ์ในทวีป · ข้อมูลจำลอง"}
                           </div>
                           <button className="plain sheet-close" aria-label="ปิดรายละเอียดทวีป" onClick={() => setContinent(null)}>
                             <Icon name="close" size={15} />
                           </button>
                         </div>
                         {(() => {
-                          const list = worldEvents
+                          const base =
+                            dataMode === "live" && liveFeed
+                              ? [...liveFeed.liveEarthquakes, ...worldEvents]
+                              : worldEvents;
+                          const list = base
                             .filter((e) => e.continent === continent)
-                            .sort((a, b) => eventLevel(b) - eventLevel(a));
+                            .sort((a, b) => eventLevel(b) - eventLevel(a))
+                            .slice(0, 16);
                           const top = list.length ? eventLevel(list[0]) : 0;
                           return (
                             <>
@@ -1820,8 +2032,8 @@ function App() {
                                 <p>ยังไม่มีเหตุการณ์ภัยพิบัติในข้อมูลจำลองของทวีปนี้ ติดตามประกาศจากหน่วยงานในพื้นที่</p>
                               ) : (
                                 <ul className="mt-1.5 max-h-[104px] space-y-1 overflow-y-auto">
-                                  {list.map((e) => (
-                                    <li key={e.kind + e.place}>
+                                  {list.map((e, idx) => (
+                                    <li key={`${e.kind}-${e.place}-${idx}`}>
                                       <button
                                         type="button"
                                         className="flex w-full items-center gap-2 rounded-lg bg-[var(--soft)] px-2.5 py-1.5 text-left text-[11.5px]"
@@ -1850,7 +2062,10 @@ function App() {
                         <span className="grab" />
                         <div className="sheet-top">
                           <div className="sheet-kicker">
-                            <span /> สถานการณ์ในพื้นที่ · ข้อมูลจำลอง
+                            <span />{" "}
+                            {liveProvinceMetric
+                              ? `ข้อมูลจริงจาก 3 หน่วยงาน · ${liveFeed?.fetchedLabel ?? ""}`
+                              : "สถานการณ์ในพื้นที่ · ข้อมูลจำลอง"}
                           </div>
                           <button
                             className="plain sheet-close"
@@ -1870,12 +2085,42 @@ function App() {
                             {riskLabels[severity]}
                           </span>
                         </div>
+                        {liveProvinceMetric && (
+                          <div className="mt-1 grid grid-cols-3 gap-1 rounded-xl border border-[var(--line)] bg-[var(--soft)] p-2 text-center text-[10px]">
+                            <div>
+                              <span className="block text-[var(--muted)]">ฝน / 3 วัน</span>
+                              <strong className="font-extrabold">
+                                {liveProvinceMetric.rainMm} / {liveProvinceMetric.rain3dMm} มม.
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="block text-[var(--muted)]">ความเร็วลม</span>
+                              <strong className="font-extrabold">
+                                {liveProvinceMetric.windKmh} กม./ชม.
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="block text-[var(--muted)]">น้ำท่า GloFAS</span>
+                              <strong className="font-extrabold">
+                                {liveProvinceMetric.dischargeM3s} ม.³/วิ
+                              </strong>
+                            </div>
+                          </div>
+                        )}
+                        {liveProvinceMetric?.quakeDetail && (
+                          <div className="distance">
+                            <Icon name="alert" size={14} />
+                            USGS สด: {liveProvinceMetric.quakeDetail}
+                          </div>
+                        )}
                         <p>
                           {severity === 0
                             ? "ยังไม่มีรายงานความเสียหายรุนแรง ควรติดตามประกาศจากหน่วยงานท้องถิ่น"
-                            : province === "เชียงใหม่"
-                              ? details[disaster]
-                              : `เฝ้าระวัง${disasters[disaster]}ในพื้นที่ และติดตามประกาศจากหน่วยงานท้องถิ่น`}
+                            : liveProvinceMetric
+                              ? `ตรวจพบสัญญาณเฝ้าระวัง${disasters[disaster]}ในพื้นที่จากข้อมูลจริง โปรดติดตามประกาศจากหน่วยงานท้องถิ่น`
+                              : province === "เชียงใหม่"
+                                ? details[disaster]
+                                : `เฝ้าระวัง${disasters[disaster]}ในพื้นที่ และติดตามประกาศจากหน่วยงานท้องถิ่น`}
                         </p>
                         {event?.province === province && disaster === eventDisaster(event) && (
                           <div className="distance">
@@ -2006,7 +2251,7 @@ function App() {
                         filteredNews.map(({ item: n, idx: i }) => (
                           <button
                             className={`news-card cat-${catClass[n.cat]}`}
-                            key={n.title}
+                            key={`${n.title}-${i}`}
                             onClick={() =>
                               setModal({
                                 title: n.title,
