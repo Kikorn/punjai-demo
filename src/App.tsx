@@ -1,21 +1,19 @@
 import {
-  memo,
-  useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import provinces from "./provinces.json";
-import { FxAreas, FxIcons, provinceInfo, zoomTier } from "./DisasterFX";
-import { MapLabels, regionOf } from "./MapLabels";
-import { PersonThrower, PinMarkers, type Pin } from "./PersonPin";
-import { RescueLayer, rescueRoute } from "./RescueRoute";
+import { ThailandMap, type GeoPin, type MapFocusCommand } from "./ThailandMap";
+import {
+  accurateProvinceNames,
+  provinceMetas,
+  resolveProvinceFromLatLon,
+  simulatedRescueRoute,
+  thaiRegionOf,
+} from "./thailandGeo";
 import {
   WorldMap,
   color as hazardColor,
@@ -790,19 +788,6 @@ function NewsMedia({ item, index, className = "" }: { item: NewsItem; index: num
   }
   return <NewsThumb cat={item.cat} seed={index} className={`news-thumb ${className}`.trim()} />;
 }
-const labels = [
-  ["แม่ฮ่องสอน", 59, 100],
-  ["เชียงใหม่", 112, 165],
-  ["เชียงราย", 209, 102],
-  ["ลำพูน", 138, 208],
-  ["ลำปาง", 199, 190],
-  ["พะเยา", 254, 143],
-  ["น่าน", 308, 166],
-  ["แพร่", 256, 228],
-  ["อุตรดิตถ์", 304, 260],
-  ["ตาก", 130, 281],
-  ["เมียนมา", 45, 246],
-] as const;
 const floodRiskGroups = [
   [],
   [
@@ -835,9 +820,8 @@ const floodRiskGroups = [
   ],
   ["เชียงใหม่", "อุบลราชธานี", "สงขลา"],
 ];
-const palettes = ["#fffcf7", "#f7ba9e", "#e47764", "#b8353c"];
 const riskLabels = ["ความเสี่ยงต่ำ", "เฝ้าระวัง", "ความเสี่ยงปานกลาง", "ความเสี่ยงสูง"];
-const provinceNames = provinces.map(([name]) => name).sort((a, b) => a.localeCompare(b, "th"));
+const provinceNames = accurateProvinceNames;
 const details = [
   "ระดับน้ำในแม่น้ำปิงสูงขึ้น เฝ้าระวังน้ำท่วมฉับพลันในพื้นที่ลุ่มต่ำ",
   "มีรายงานแรงสั่นสะเทือน ควรอยู่ห่างจากอาคารที่ได้รับความเสียหาย",
@@ -850,7 +834,8 @@ function riskFor(name: string, disaster: number) {
       0,
       floodRiskGroups.findIndex((group) => group.includes(name)),
     );
-  return ((provinces.findIndex(([n]) => n === name) * (disaster + 2) + disaster) % 11) % 4;
+  const idx = Math.max(0, provinceNames.indexOf(name));
+  return ((idx * (disaster + 2) + disaster) % 11) % 4;
 }
 function Contours() {
   return (
@@ -892,81 +877,6 @@ function CountUp({ value }: { value: number }) {
   return <>{shown.toLocaleString("th-TH")}</>;
 }
 
-type MapView = { cx: number; cy: number; w: number };
-/** quarter-doublings of zoom: map labels are laid out again each time this changes */
-const labelStep = (w: number, national: number) => Math.floor(Math.log2(national / w) * 4);
-const mapMinWidth = 60;
-const mapWorld = { x0: -40, x1: 635, y0: -10, y1: 1110 };
-const nationalCenter = { cx: 297.5, cy: 563 };
-
-function nationalWidth(aspect: number) {
-  return Math.max(595, 1080 * aspect);
-}
-
-function clampMapView(v: MapView, aspect: number): MapView {
-  const w = Math.min(Math.max(v.w, mapMinWidth), nationalWidth(aspect));
-  const h = w / aspect;
-  const fit = (c: number, size: number, lo: number, hi: number) =>
-    hi - lo <= size ? (lo + hi) / 2 : Math.min(Math.max(c, lo + size / 2), hi - size / 2);
-  return {
-    w,
-    cx: fit(v.cx, w, mapWorld.x0, mapWorld.x1),
-    cy: fit(v.cy, h, mapWorld.y0, mapWorld.y1),
-  };
-}
-
-function provinceCenter(name: string): [number, number] {
-  const label = labels.find(([n]) => n === name);
-  if (label) return [label[1], label[2]];
-  const path = provinces.find(([n]) => n === name)?.[1] ?? "";
-  const points = [...path.matchAll(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)];
-  const mid = (axis: number) => {
-    const coords = points.map((p) => Number(p[axis]));
-    return (Math.min(...coords) + Math.max(...coords)) / 2;
-  };
-  return [mid(1), mid(2)];
-}
-
-/** The 77 province shapes. Memoised so panning / zooming the map never re-renders them. */
-const ProvinceLayer = memo(function ProvinceLayer({
-  risks,
-  selected,
-  onPick,
-}: {
-  risks: number[];
-  selected: string | null;
-  onPick: (name: string) => void;
-}) {
-  return (
-    <>
-      {provinceInfo.map((p) => {
-        const sev = risks[p.i];
-        return (
-          <g key={p.name} className={`pv pv-${sev}`} style={{ "--d": p.delay } as CSSProperties}>
-            <path
-              className={`province sev-${sev}${sev === 0 ? " safe" : ""}${
-                p.name === selected ? " selected" : ""
-              }`}
-              d={p.path}
-              fill={palettes[sev]}
-              onClick={() => onPick(p.name)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onPick(p.name);
-                }
-              }}
-              tabIndex={0}
-              role="button"
-              aria-label={`${p.name} · ${riskLabels[sev]}`}
-            />
-          </g>
-        );
-      })}
-    </>
-  );
-});
-
 function App() {
   const [splash, setSplash] = useState<"pocket" | "thumbs" | "fading" | "done">("pocket");
   const [screen, setScreen] = useState(0); // เริ่มที่หน้าล็อกอิน
@@ -978,32 +888,11 @@ function App() {
   const [event, setEvent] = useState<HazardEvent | null>(null);
   const [continent, setContinent] = useState<ContinentId | null>(null);
   const [focusTick, setFocusTick] = useState(0); // เพิ่มทุกครั้งที่กดเลือกทวีป เพื่อให้กดทวีปเดิมซ้ำแล้วลูกโลกหมุนกลับมาหา
-  const [pins, setPins] = usePersistedState<Pin[]>("pins", []);
+  const [pins, setPins] = usePersistedState<GeoPin[]>("geoPins", []);
   const [activePin, setActivePin] = useState<number | null>(null);
   const pinIdRef = useRef(pins.reduce((max, p) => Math.max(max, p.id), 0));
-  const [view, setView] = useState<MapView | null>(null);
-  const [aspect, setAspect] = useState(0.6);
-  const viewRef = useRef<MapView | null>(null);
-  const aspectRef = useRef(0.6);
-  const boxWidthRef = useRef(380);
-  const [boxWidth, setBoxWidth] = useState(380);
-  const animRef = useRef(0);
-  const pointersRef = useRef(new Map<number, { x: number; y: number }>());
-  const gestureRef = useRef<{
-    sx: number;
-    sy: number;
-    view: MapView;
-    moved: boolean;
-    pinch?: { dist: number; mx: number; my: number };
-  } | null>(null);
-  const suppressClickRef = useRef(false);
-  const hazardMapRef = useRef<HTMLDivElement>(null);
-  const mapSvgRef = useRef<SVGSVGElement>(null);
-  const mapRectRef = useRef<DOMRect | null>(null);
-  const paintRafRef = useRef(0);
-  const viewSigRef = useRef("");
-  // while the map is being dragged / zoomed / flown we pause its decorative animations
-  const interactRef = useRef({ drag: false, fly: false, wheelTimer: 0 });
+  const [focusCmd, setFocusCmd] = useState<MapFocusCommand | null>(null);
+  const focusIdRef = useRef(0);
   const chatButtonRef = useRef<HTMLButtonElement>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [routing, setRouting] = useState(false);
@@ -1071,285 +960,6 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [splash]);
 
-  function currentView(): MapView {
-    return viewRef.current ?? { ...nationalCenter, w: nationalWidth(aspectRef.current) };
-  }
-  // The map moves by writing the <svg> viewBox straight to the DOM, at most once per frame, instead of
-  // re-rendering the whole App for every pointer / wheel event. React state is only touched when
-  // something the UI actually shows changes (labels on/off, button states, badge tier).
-  function paintViewNow() {
-    paintRafRef.current = 0;
-    const svg = mapSvgRef.current;
-    if (!svg) return;
-    const a = aspectRef.current;
-    const c = currentView();
-    const h = c.w / a;
-    svg.setAttribute("viewBox", `${c.cx - c.w / 2} ${c.cy - h / 2} ${c.w} ${h}`);
-    svg.style.setProperty("--label-scale", String(Math.min(1, Math.max(0.3, c.w / 352))));
-    svg.style.setProperty("--map-px", String(c.w / boxWidthRef.current));
-    svg.style.setProperty("--fx-u", `${c.w / 400}px`);
-    svg.style.setProperty("--fx-s", String(c.w / 520));
-  }
-  function viewSignature(v: MapView | null) {
-    const nat = nationalWidth(aspectRef.current);
-    const w = v ? v.w : nat;
-    return `${v !== null}|${v !== null && w < nat * 0.85}|${w > mapMinWidth + 0.5}|${zoomTier(w)}|${labelStep(w, nat)}`;
-  }
-  function commitView(next: MapView | null, immediate = false) {
-    const a = aspectRef.current;
-    const v = next && next.w < nationalWidth(a) - 0.5 ? clampMapView(next, a) : null;
-    viewRef.current = v;
-    if (immediate) {
-      cancelAnimationFrame(paintRafRef.current);
-      paintViewNow();
-    } else if (!paintRafRef.current) {
-      paintRafRef.current = requestAnimationFrame(paintViewNow);
-    }
-    const sig = viewSignature(v);
-    if (sig !== viewSigRef.current) {
-      viewSigRef.current = sig;
-      setView(v);
-    }
-  }
-  function mapRect(): DOMRect {
-    let r = mapRectRef.current;
-    if (!r) {
-      r = hazardMapRef.current!.getBoundingClientRect();
-      mapRectRef.current = r;
-    }
-    return r;
-  }
-  function syncInteracting() {
-    const s = interactRef.current;
-    hazardMapRef.current?.classList.toggle("interacting", s.drag || s.fly || s.wheelTimer !== 0);
-  }
-  function stopMapAnimation() {
-    cancelAnimationFrame(animRef.current);
-    if (interactRef.current.fly) {
-      interactRef.current.fly = false;
-      syncInteracting();
-    }
-  }
-  function flyTo(target: MapView | null) {
-    stopMapAnimation();
-    const from = currentView();
-    const to = target ?? { ...nationalCenter, w: nationalWidth(aspectRef.current) };
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      commitView(target, true);
-      return;
-    }
-    interactRef.current.fly = true;
-    syncInteracting();
-    const t0 = performance.now();
-    const duration = 420;
-    const tick = (now: number) => {
-      const p = Math.min(1, (now - t0) / duration);
-      if (p >= 1) {
-        interactRef.current.fly = false;
-        syncInteracting();
-        commitView(target, true);
-        return;
-      }
-      const e = 1 - Math.pow(1 - p, 3);
-      commitView(
-        {
-          w: from.w * Math.pow(to.w / from.w, e),
-          cx: from.cx + (to.cx - from.cx) * e,
-          cy: from.cy + (to.cy - from.cy) * e,
-        },
-        true,
-      );
-      animRef.current = requestAnimationFrame(tick);
-    };
-    animRef.current = requestAnimationFrame(tick);
-  }
-  // Zoom by `factor`, keeping the point at (fx, fy) — fractions of the map box — fixed.
-  function zoomAt(factor: number, fx = 0.5, fy = 0.5) {
-    const a = aspectRef.current;
-    const v = currentView();
-    const w = Math.min(nationalWidth(a), Math.max(mapMinWidth, v.w / factor));
-    if (Math.abs(w - v.w) < 0.001) return;
-    const px = v.cx - v.w / 2 + fx * v.w;
-    const py = v.cy - v.w / a / 2 + fy * (v.w / a);
-    commitView({ w, cx: px - (fx - 0.5) * w, cy: py - (fy - 0.5) * (w / a) });
-  }
-  function zoomStep(direction: number) {
-    const v = currentView();
-    const w = Math.min(
-      nationalWidth(aspectRef.current),
-      Math.max(mapMinWidth, direction > 0 ? v.w / 1.7 : v.w * 1.7),
-    );
-    flyTo({ ...v, w });
-  }
-
-  // keep the DOM viewBox in step with the ref after every render (React doesn't manage viewBox)
-  useLayoutEffect(() => {
-    paintViewNow();
-  });
-
-  useEffect(() => {
-    const map = hazardMapRef.current;
-    if (!map) return;
-
-    const measure = () => {
-      const r = map.getBoundingClientRect();
-      mapRectRef.current = r;
-      if (r.width < 1 || r.height < 1) return;
-      aspectRef.current = r.width / r.height;
-      boxWidthRef.current = r.width;
-      setBoxWidth(r.width);
-      setAspect(aspectRef.current);
-      commitView(viewRef.current, true);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(map);
-    const invalidateRect = () => {
-      mapRectRef.current = null;
-    };
-    window.addEventListener("scroll", invalidateRect, true);
-    window.addEventListener("resize", invalidateRect);
-
-    const handleWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      stopMapAnimation();
-      const s = interactRef.current;
-      if (!s.wheelTimer) mapRectRef.current = null; // first event of a burst: measure once
-      window.clearTimeout(s.wheelTimer);
-      s.wheelTimer = window.setTimeout(() => {
-        s.wheelTimer = 0;
-        syncInteracting();
-      }, 160);
-      syncInteracting();
-      const r = mapRect();
-      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? r.height : 1;
-      if (!event.ctrlKey && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
-        // horizontal trackpad swipe pans the map
-        const v = currentView();
-        const scale = v.w / r.width;
-        commitView({ ...v, cx: v.cx + event.deltaX * unit * scale });
-        return;
-      }
-      const sensitivity = event.ctrlKey ? 0.01 : 0.0018;
-      zoomAt(
-        Math.exp(-event.deltaY * unit * sensitivity),
-        (event.clientX - r.left) / r.width,
-        (event.clientY - r.top) / r.height,
-      );
-    };
-
-    map.addEventListener("wheel", handleWheel, { passive: false });
-    // a finger lifted outside the map must still end the gesture
-    const endOutside = (e: PointerEvent) => onMapPointerEnd(e);
-    window.addEventListener("pointerup", endOutside);
-    window.addEventListener("pointercancel", endOutside);
-    return () => {
-      observer.disconnect();
-      map.removeEventListener("wheel", handleWheel);
-      window.removeEventListener("scroll", invalidateRect, true);
-      window.removeEventListener("resize", invalidateRect);
-      window.removeEventListener("pointerup", endOutside);
-      window.removeEventListener("pointercancel", endOutside);
-      window.clearTimeout(interactRef.current.wheelTimer);
-      interactRef.current.wheelTimer = 0;
-      interactRef.current.drag = false;
-      cancelAnimationFrame(paintRafRef.current);
-      paintRafRef.current = 0;
-      stopMapAnimation();
-    };
-  }, [screen]);
-
-  function onMapPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
-    if ((e.target as Element).closest("button")) return;
-    stopMapAnimation();
-    mapRectRef.current = null; // re-measure once per gesture, not once per move
-    const pointers = pointersRef.current;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 1) {
-      gestureRef.current = { sx: e.clientX, sy: e.clientY, view: currentView(), moved: false };
-    } else if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()];
-      gestureRef.current = {
-        sx: 0,
-        sy: 0,
-        view: currentView(),
-        moved: true,
-        pinch: {
-          dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
-          mx: (a.x + b.x) / 2,
-          my: (a.y + b.y) / 2,
-        },
-      };
-      suppressClickRef.current = true;
-      interactRef.current.drag = true;
-      syncInteracting();
-    }
-  }
-  function onMapPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
-    const pointers = pointersRef.current;
-    const g = gestureRef.current;
-    if (!g || !pointers.has(e.pointerId)) return;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const el = e.currentTarget;
-    const r = mapRect();
-    const a = aspectRef.current;
-
-    if (g.pinch && pointers.size >= 2) {
-      const [p1, p2] = [...pointers.values()];
-      const dist = Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1;
-      const mx = (p1.x + p2.x) / 2;
-      const my = (p1.y + p2.y) / 2;
-      const w = Math.min(
-        nationalWidth(a),
-        Math.max(mapMinWidth, g.view.w / (dist / g.pinch.dist)),
-      );
-      const sfx = (g.pinch.mx - r.left) / r.width;
-      const sfy = (g.pinch.my - r.top) / r.height;
-      const px = g.view.cx - g.view.w / 2 + sfx * g.view.w;
-      const py = g.view.cy - g.view.w / a / 2 + sfy * (g.view.w / a);
-      const mfx = (mx - r.left) / r.width;
-      const mfy = (my - r.top) / r.height;
-      commitView({ w, cx: px - (mfx - 0.5) * w, cy: py - (mfy - 0.5) * (w / a) });
-      return;
-    }
-
-    const dx = e.clientX - g.sx;
-    const dy = e.clientY - g.sy;
-    if (!g.moved) {
-      if (Math.hypot(dx, dy) < 6) return;
-      g.moved = true;
-      el.setPointerCapture(e.pointerId);
-      el.classList.add("dragging");
-    }
-    if (!interactRef.current.drag) {
-      interactRef.current.drag = true;
-      syncInteracting();
-    }
-    const scale = g.view.w / r.width;
-    commitView({ w: g.view.w, cx: g.view.cx - dx * scale, cy: g.view.cy - dy * scale });
-  }
-  function onMapPointerEnd(e: { pointerId: number }) {
-    const pointers = pointersRef.current;
-    if (!pointers.delete(e.pointerId)) return;
-    const g = gestureRef.current;
-    if (g?.moved) {
-      suppressClickRef.current = true;
-      setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 0);
-    }
-    if (pointers.size === 1) {
-      // pinch ended with one finger still down: continue as a pan from there
-      const [rest] = [...pointers.values()];
-      gestureRef.current = { sx: rest.x, sy: rest.y, view: currentView(), moved: true };
-    } else {
-      gestureRef.current = null;
-      hazardMapRef.current?.classList.remove("dragging");
-      interactRef.current.drag = false;
-      syncInteracting();
-    }
-  }
-
   function go(next: number) {
     if (splash === "pocket" || splash === "thumbs") setSplash("fading");
     setScreen(next);
@@ -1365,10 +975,26 @@ function App() {
     setSosDraftProvince(prefillProvince ?? null);
     go(5);
   }
-  function requestGps(focusMap = false) {
+  function requestGps(focusStreet = false) {
+    const zoomToLocation = (loc: UserLocation) => {
+      const prov =
+        resolveProvinceFromLatLon(loc.lat, loc.lon).province ?? loc.province ?? province;
+      setScope(0);
+      setProvince(prov);
+      setActivePin(null);
+      setSheet(false);
+      setRouting(false);
+      setFocusCmd({
+        id: ++focusIdRef.current,
+        type: "coords",
+        lon: loc.lon,
+        lat: loc.lat,
+        zoom: 15.5,
+      });
+    };
     if (!("geolocation" in navigator)) {
-      setGpsMessage("เบราว์เซอร์นี้ไม่รองรับ GPS ใช้ตำแหน่งจำลองแทน");
-      if (focusMap) resetMap();
+      setGpsMessage("เบราว์เซอร์นี้ไม่รองรับ GPS · ซูมไปยังตำแหน่งจำลอง");
+      if (focusStreet) zoomToLocation(userLocation);
       return;
     }
     setGpsBusy(true);
@@ -1390,30 +1016,19 @@ function App() {
         setGpsBusy(false);
         setGpsMessage(
           mapped.province
-            ? `อัปเดต GPS จริงแล้ว · ใกล้${mapped.province}`
-            : `อัปเดต GPS จริงแล้ว (${lat.toFixed(3)}, ${lon.toFixed(3)})`,
+            ? `GPS จริง · ${mapped.province} (±${Math.round(pos.coords.accuracy)} ม.)`
+            : `GPS จริง (${lat.toFixed(4)}, ${lon.toFixed(4)})`,
         );
-        if (focusMap) {
-          if (mapped.inThailand && mapped.province) {
-            setScope(0);
-            setProvince(mapped.province);
-            setActivePin(null);
-            setSheet(true);
-            setRouting(false);
-            flyTo({ cx: mapped.x, cy: mapped.y, w: Math.min(currentView().w, 224) });
-          } else {
-            resetMap();
-          }
-        }
+        if (focusStreet) zoomToLocation(next);
       },
       (err) => {
         setGpsBusy(false);
         setGpsMessage(
           err.code === 1
-            ? "ไม่ได้รับอนุญาตเข้าถึง GPS ใช้ตำแหน่งจำลองแทน"
-            : "ไม่สามารถระบุพิกัด GPS ได้ในขณะนี้ ใช้ตำแหน่งจำลองแทน",
+            ? "ไม่ได้รับอนุญาต GPS · แสดงถนนรอบตำแหน่งจำลอง"
+            : "ระบุ GPS ไม่ได้ · แสดงถนนรอบตำแหน่งจำลอง",
         );
-        if (focusMap) resetMap();
+        if (focusStreet) zoomToLocation(userLocation);
       },
       { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 },
     );
@@ -1466,14 +1081,17 @@ function App() {
     setProvince(req.province);
     setSheet(true);
     setRouting(false);
-    const mapped =
-      req.lat !== undefined && req.lon !== undefined
-        ? locateOnThailandMap(req.lat, req.lon)
-        : null;
-    const [x, y] = mapped?.inThailand ? [mapped.x, mapped.y] : provinceCenter(req.province);
-    window.setTimeout(() => {
-      flyTo({ cx: x, cy: y, w: Math.min(currentView().w, 224) });
-    }, 60);
+    if (req.lat !== undefined && req.lon !== undefined) {
+      setFocusCmd({
+        id: ++focusIdRef.current,
+        type: "coords",
+        lon: req.lon,
+        lat: req.lat,
+        zoom: 14.5,
+      });
+    } else {
+      setFocusCmd({ id: ++focusIdRef.current, type: "province", name: req.province });
+    }
   }
   function addItemPledge(pledge: ItemPledge) {
     setItemPledges((all) => [pledge, ...all]);
@@ -1516,26 +1134,15 @@ function App() {
     setQrSecondsLeft(5);
     setDonateStep("qr");
   }
-  function selectPin(pin: Pin) {
+  function selectPin(pin: GeoPin) {
     setProvince(pin.province);
     setActivePin(pin.id);
     setSheet(true);
     setRouting(false);
-    // when zoomed in, keep the pin visible after the detail sheet shrinks the map
-    if (viewRef.current) flyTo({ cx: pin.x, cy: pin.y, w: viewRef.current.w });
+    setFocusCmd({ id: ++focusIdRef.current, type: "coords", lon: pin.lon, lat: pin.lat, zoom: 14.2 });
   }
-  function fitRoute(points: [number, number][]) {
-    const xs = points.map((p) => p[0]);
-    const ys = points.map((p) => p[1]);
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    flyTo({
-      cx: (x0 + x1) / 2,
-      cy: (y0 + y1) / 2,
-      w: Math.max(mapMinWidth, (x1 - x0) * 2, (y1 - y0) * 2.6 * aspectRef.current),
-    });
-  }
-  function dropPin(x: number, y: number, name: string) {
-    const pin = { id: ++pinIdRef.current, x, y, province: name };
+  function dropPin(lat: number, lon: number, name: string) {
+    const pin: GeoPin = { id: ++pinIdRef.current, lat, lon, province: name };
     setPins((all) => [...all, pin]);
     selectPin(pin);
   }
@@ -1543,27 +1150,21 @@ function App() {
     setActivePin(null);
     setProvince(next);
     setSheet(true);
-    const [x, y] = provinceCenter(next);
-    flyTo({ cx: x, cy: y, w: Math.min(currentView().w, 224) });
     setRouting(false);
+    setFocusCmd({ id: ++focusIdRef.current, type: "province", name: next });
   }
-  // จากลูกโลก เข้าแผนที่จังหวัด โดยเริ่มจากภาพทั้งประเทศแล้วซูมเข้า
+  // จากลูกโลก เข้าแผนที่จังหวัด แล้วซูมไปที่ขอบเขตจริงของจังหวัดนั้น
   function enterProvince(name: string, from: HazardEvent | null = null) {
     setScope(0);
     setEvent(from);
     setContinent(null);
     if (from) setDisaster(eventDisaster(from));
-    commitView(null, true);
     pickProvince(name);
   }
-  function showRegionalMap() {
-    flyTo({ cx: 181, cy: 162, w: Math.max(352, 308 * aspectRef.current) });
-  }
   function resetMap() {
-    setProvince("เชียงใหม่");
-    showRegionalMap();
-    setSheet(true);
+    setSheet(false);
     setRouting(false);
+    setFocusCmd({ id: ++focusIdRef.current, type: "country" });
   }
   useEffect(() => {
     if (screen !== 3 || donateStep !== "qr" || centerId === null) return;
@@ -1632,8 +1233,11 @@ function App() {
         c.about.toLowerCase().includes(q),
     );
   }, [sortedCenters, donateSearch]);
-  const userMapPos = useMemo(
-    () => locateOnThailandMap(userLocation.lat, userLocation.lon),
+  const resolvedUserProvince = useMemo(
+    () =>
+      resolveProvinceFromLatLon(userLocation.lat, userLocation.lon).province ??
+      userLocation.province ??
+      null,
     [userLocation],
   );
   const activeSosList = useMemo(
@@ -1644,7 +1248,7 @@ function App() {
     const q = mapSearchQuery.trim().toLowerCase();
     if (!q) return provinceNames;
     return provinceNames.filter(
-      (p) => p.toLowerCase().includes(q) || regionOf(p).toLowerCase().includes(q),
+      (p) => p.toLowerCase().includes(q) || thaiRegionOf(p).toLowerCase().includes(q),
     );
   }, [mapSearchQuery]);
   const filteredNews = useMemo(() => {
@@ -1667,25 +1271,19 @@ function App() {
   const center = centerId === null ? null : (dynamicCenters.find((c) => c.id === centerId) ?? null);
   const centerPct = center ? Math.min(100, Math.round((raised[center.id] / center.goal) * 100)) : 0;
   const myGift = center ? history.find((h) => h.org === center.name) : undefined;
-  const risks = useMemo(() => provinceInfo.map((p) => riskFor(p.name, disaster)), [disaster]);
-  const pickRef = useRef(pickProvince);
-  useLayoutEffect(() => {
-    pickRef.current = pickProvince;
-  });
-  const onPickProvince = useCallback((name: string) => pickRef.current(name), []);
+  const risksByProvince = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const p of provinceMetas) map[p.name] = riskFor(p.name, disaster);
+    return map;
+  }, [disaster]);
   const severity = riskFor(province, disaster);
   // the chosen pin if it is in this province, otherwise the newest pin there
   const navPin = sheet
     ? (pins.find((p) => p.id === activePin && p.province === province) ??
       [...pins].reverse().find((p) => p.province === province))
     : undefined;
-  const route = navPin ? rescueRoute(navPin) : null;
+  const route = navPin ? simulatedRescueRoute(navPin) : null;
   const provinceTitle = province === "กรุงเทพมหานคร" ? province : `จังหวัด${province}`;
-  const nationalW = nationalWidth(aspect);
-  const cur: MapView = view ?? { ...nationalCenter, w: nationalW };
-  const zoomed = view !== null && view.w < nationalW * 0.85;
-  const canZoomIn = cur.w > mapMinWidth + 0.5;
-  const tier = zoomTier(cur.w);
 
   function header(title: string, sub?: string, action?: ReactNode) {
     return (
@@ -2088,7 +1686,7 @@ function App() {
                                     <span className="font-bold">
                                       {pName}{" "}
                                       <small className="font-medium text-[var(--muted)]">
-                                        {regionOf(pName)}
+                                      {thaiRegionOf(pName)}
                                       </small>
                                     </span>
                                     <span className={`risk risk-${sev}`}>
@@ -2103,251 +1701,59 @@ function App() {
                         </div>
                       )}
                     </div>
-                    <div
-                      className="hazard-map"
-                      style={scope ? { display: "none" } : undefined}
-                      ref={hazardMapRef}
-                      onPointerDown={onMapPointerDown}
-                      onPointerMove={onMapPointerMove}
-                      onPointerUp={onMapPointerEnd}
-                      onPointerCancel={onMapPointerEnd}
-                      onClickCapture={(e) => {
-                        if (suppressClickRef.current) {
-                          e.stopPropagation();
-                          e.preventDefault();
-                        }
-                      }}
-                    >
-                      <svg
-                        ref={mapSvgRef}
-                        className={`province-map fx-d-${disaster}`}
-                        preserveAspectRatio="xMidYMid meet"
-                        aria-label="แผนที่ความเสี่ยงรายจังหวัด"
-                      >
-                        <defs>
-                          <pattern
-                            id="terrain"
-                            width="79"
-                            height="78"
-                            patternUnits="userSpaceOnUse"
-                          >
-                            <path
-                              d="M-18 59C19 57 12 26 39 24S48 52 88 46M-18 69C24 66 19 37 40 35S52 61 88 55M-18 49C10 48 6 15 40 13S50 44 88 37"
-                              fill="none"
-                              stroke="#c4ceaf"
-                              strokeWidth=".8"
-                              opacity=".56"
-                            />
-                          </pattern>
-                        </defs>
-                        <rect x="-1500" y="-1500" width="3600" height="4600" fill="url(#terrain)" />
-                        <ProvinceLayer
-                          risks={risks}
-                          selected={sheet ? province : null}
-                          onPick={onPickProvince}
-                        />
-                        <FxAreas key={`a${disaster}`} disaster={disaster} risks={risks} />
-                        <g className="map-roads">
-                          <path d="M66 310Q52 264 94 223T111 134Q108 89 140 60L178 27M118 159Q149 162 162 182T195 195Q230 191 247 207T307 242M133 316Q168 290 163 254T199 190T211 116Q209 69 252 48M282 10Q266 80 288 118T307 170Q318 203 351 202" />
-                          <path d="M13 167Q63 147 92 156T122 197Q144 219 147 259L166 319M173 26Q191 65 177 109T161 159M218 317Q226 283 224 257T245 214Q262 175 254 128T266 59" />
-                        </g>
-                        <FxIcons key={`i${disaster}`} disaster={disaster} risks={risks} tier={tier} />
-                        <MapLabels
-                          scale={(boxWidth / nationalW) * 2 ** (labelStep(cur.w, nationalW) / 4)}
-                          boxWidth={boxWidth}
-                          showRegions={cur.w > nationalW * 0.35}
-                          selected={sheet ? province : null}
-                          risks={risks}
-                        />
-                        {zoomed && (
-                          <text className="map-label" x={45} y={246}>
-                            เมียนมา
-                          </text>
-                        )}
-                        {(zoomed || userLocation.source === "gps") && userMapPos.inThailand && (
-                          <g
-                            className="map-markers"
-                            transform={`translate(${userMapPos.x} ${userMapPos.y})`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (userMapPos.province) pickProvince(userMapPos.province);
-                            }}
-                          >
-                            <circle r="14" fill="#3d86fc" opacity=".2" />
-                            <circle className="user-pulse" r="14" fill="#3d86fc" />
-                            <circle
-                              r="7"
-                              fill="#3479ed"
-                              stroke="white"
-                              strokeWidth="2.5"
-                            />
-                            <g transform="translate(-54 11)">
-                              <rect width="108" height="22" rx="6" fill="white" />
-                              <text x="54" y="14.5" fill="#3b4a5b">
-                                {userLocation.source === "gps" ? "ตำแหน่ง GPS" : "ตำแหน่งจำลอง"}
-                              </text>
-                            </g>
-                          </g>
-                        )}
-                        {activeSosList.map((req) => {
-                          const mapped =
-                            req.lat !== undefined && req.lon !== undefined
-                              ? locateOnThailandMap(req.lat, req.lon)
-                              : null;
-                          const [sx, sy] = mapped?.inThailand
-                            ? [mapped.x, mapped.y]
-                            : provinceCenter(req.province);
-                          return (
-                            <g
-                              key={req.id}
-                              role="button"
-                              tabIndex={0}
-                              aria-label={`SOS ${req.province} ${req.peopleCount} คน`}
-                              className="cursor-pointer"
-                              style={{ transform: `translate(${sx}px, ${sy}px) scale(var(--fx-s, 1))` }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setModal({
-                                  title: `คำขอ SOS · ${req.id}`,
-                                  body: (
-                                    <div className="space-y-2 text-[12px]">
-                                      <span
-                                        className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${sosUrgencyMeta[req.urgency].badgeClass}`}
-                                      >
-                                        {sosUrgencyMeta[req.urgency].label}
-                                      </span>
-                                      <p>
-                                        <b>พื้นที่:</b> {req.province} ({req.peopleCount} คน)
-                                      </p>
-                                      <p>
-                                        <b>ผู้แจ้ง:</b> {req.name} ({req.phone})
-                                      </p>
-                                      <p>
-                                        <b>รายละเอียด:</b> {req.note}
-                                      </p>
-                                      <p>
-                                        <b>สถานะ:</b> {req.status}
-                                      </p>
-                                      <button
-                                        type="button"
-                                        className="primary w-full"
-                                        onClick={() => openEmergency("sos")}
-                                      >
-                                        จัดการรายการ SOS
-                                      </button>
-                                    </div>
-                                  ),
-                                });
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key !== "Enter" && e.key !== " ") return;
-                                e.preventDefault();
-                                e.stopPropagation();
-                                openEmergency("sos");
-                              }}
-                            >
-                              <circle r="15" fill="#dc2626" opacity="0.22" />
-                              <circle r="10.5" fill="#dc2626" stroke="#fff" strokeWidth="2.5" />
-                              <text
-                                y="3.5"
-                                textAnchor="middle"
-                                fill="#fff"
-                                fontSize="7.5"
-                                fontWeight="800"
-                              >
-                                SOS
-                              </text>
-                            </g>
-                          );
-                        })}
-                        <RescueLayer
-                          pins={pins}
-                          route={routing && sheet && route ? route.d : null}
-                          onSelect={selectPin}
-                        />
-                        <PinMarkers pins={pins} active={navPin?.id ?? null} onSelect={selectPin} />
-                      </svg>
-                      <div className="map-tag">
-                        <span /> {zoomed ? "แผนที่ความเสี่ยง" : "ความเสี่ยงทั่วประเทศ"}
-                      </div>
-                      <div className="map-tools">
-                        <button
-                          className="icon-button"
-                          title="ซูมเข้า"
-                          aria-label="ซูมเข้า"
-                          disabled={!canZoomIn}
-                          onClick={() => zoomStep(1)}
-                        >
-                          <Icon name="plus" size={18} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          title="ซูมออก"
-                          aria-label="ซูมออก"
-                          disabled={view === null}
-                          onClick={() => zoomStep(-1)}
-                        >
-                          <Icon name="minus" size={18} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          title="ดูแผนที่ประเทศไทย"
-                          aria-label="ดูแผนที่ประเทศไทย"
-                          disabled={view === null && !sheet}
-                          onClick={() => {
-                            flyTo(null);
-                            setSheet(false);
-                            setRouting(false);
-                          }}
-                        >
-                          <Icon name="layers" size={18} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          title={gpsBusy ? "กำลังค้นหา GPS..." : "ดึงตำแหน่ง GPS ของคุณ"}
-                          aria-label="ดึงตำแหน่ง GPS ของคุณ"
-                          disabled={gpsBusy}
-                          onClick={() => requestGps(true)}
-                        >
-                          <Icon name="locate" size={18} />
-                        </button>
-                      </div>
-                      {gpsMessage && (
-                        <div
-                          role="status"
-                          className="pointer-events-none absolute top-11 left-2.5 z-10 max-w-[72%] rounded-lg border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1 text-[10.5px] font-bold shadow-sm"
-                        >
-                          {gpsMessage}
-                        </div>
-                      )}
-                      <div className="map-bottom">
-                        <div className="map-legend">
-                          <span>เสี่ยงต่ำ</span>
-                          <i />
-                          <span>เสี่ยงสูง</span>
-                        </div>
-                        <button
-                          ref={chatButtonRef}
-                          className="chat-launcher"
-                          aria-label="คุยกับผู้ช่วยปันใจ"
-                          title="คุยกับผู้ช่วยปันใจ"
-                          aria-haspopup="dialog"
-                          aria-expanded={chatOpen}
-                          onClick={() => setChatOpen(true)}
-                        >
-                          <Mascot size={38} className="chat-launcher-mascot" />
-                          <span className="chat-launcher-badge" aria-hidden="true">
-                            <Icon name="chat" size={10} />
-                          </span>
-                        </button>
-                      </div>
-                      <PersonThrower
-                        mapRef={hazardMapRef}
-                        svgRef={mapSvgRef}
-                        describe={(name) => `${name} · ${riskLabels[riskFor(name, disaster)]}`}
-                        onLand={dropPin}
+                    {scope === 0 && (
+                      <ThailandMap
+                        dark={dark}
+                        risksByProvince={risksByProvince}
+                        selectedProvince={sheet ? province : null}
+                        userLocation={userLocation}
+                        gpsBusy={gpsBusy}
+                        gpsMessage={gpsMessage}
+                        pins={pins}
+                        activePinId={navPin?.id ?? null}
+                        routing={routing && sheet}
+                        sosRequests={activeSosList}
+                        focusCmd={focusCmd}
+                        onPickProvince={pickProvince}
+                        onDropPin={dropPin}
+                        onSelectPin={selectPin}
+                        onSelectSos={(req) => {
+                          setModal({
+                            title: `คำขอ SOS · ${req.id}`,
+                            body: (
+                              <div className="space-y-2 text-[12px]">
+                                <span
+                                  className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${sosUrgencyMeta[req.urgency].badgeClass}`}
+                                >
+                                  {sosUrgencyMeta[req.urgency].label}
+                                </span>
+                                <p>
+                                  <b>พื้นที่:</b> {req.province} ({req.peopleCount} คน)
+                                </p>
+                                <p>
+                                  <b>ผู้แจ้ง:</b> {req.name} ({req.phone})
+                                </p>
+                                <p>
+                                  <b>รายละเอียด:</b> {req.note}
+                                </p>
+                                <p>
+                                  <b>สถานะ:</b> {req.status}
+                                </p>
+                                <button
+                                  type="button"
+                                  className="primary w-full"
+                                  onClick={() => openEmergency("sos")}
+                                >
+                                  จัดการรายการ SOS
+                                </button>
+                              </div>
+                            ),
+                          });
+                        }}
+                        onRequestGpsStreet={() => requestGps(true)}
+                        onResetCountry={resetMap}
                       />
-                    </div>
+                    )}
                     {scope > 0 && (
                       <WorldMap
                         selected={event}
@@ -2457,7 +1863,7 @@ function App() {
                         <div className="province-title" key={province}>
                           <div>
                             <h3>{provinceTitle}</h3>
-                            <small className="province-region">{regionOf(province)}</small>
+                            <small className="province-region">{thaiRegionOf(province)}</small>
                           </div>
                           <span className={`risk risk-${severity}`}>
                             <span />
@@ -2504,7 +1910,15 @@ function App() {
                             <button
                               className="primary"
                               onClick={() => {
-                                if (!routing) fitRoute(route.points);
+                                if (!routing && navPin) {
+                                  setFocusCmd({
+                                    id: ++focusIdRef.current,
+                                    type: "coords",
+                                    lon: (navPin.lon + route.target[0]) / 2,
+                                    lat: (navPin.lat + route.target[1]) / 2,
+                                    zoom: 14,
+                                  });
+                                }
                                 setRouting(!routing);
                               }}
                             >
@@ -2515,7 +1929,7 @@ function App() {
                         ) : (
                           <div className="distance">
                             <Icon name="pin" size={14} />
-                            โยนคนปักหมุดในจังหวัดนี้เพื่อนำทางไปจุดช่วยเหลือ
+                            แตะปุ่ม «ปักหมุด» บนแผนที่ แล้วแตะถนนหรือซอยเพื่อนำทางไปจุดช่วยเหลือ
                           </div>
                         )}
                         <div className="mt-2 grid grid-cols-2 gap-1.5">
@@ -2657,7 +2071,7 @@ function App() {
                           <span className="text-[10px] text-[var(--muted)]">
                             {userLocation.lat.toFixed(4)}, {userLocation.lon.toFixed(4)}
                             {userLocation.accuracy ? ` (±${Math.round(userLocation.accuracy)} ม.)` : ""}
-                            {userLocation.province ? ` · ${userLocation.province}` : ""}
+                            {resolvedUserProvince ? ` · ${resolvedUserProvince}` : ""}
                           </span>
                           {gpsMessage && (
                             <p className="mt-0.5 text-[10px] font-semibold text-[var(--accent-ink)]">
@@ -2824,7 +2238,7 @@ function App() {
                       {donateTab === "volunteer" && (
                         <VolunteerPanel
                           defaultName={name}
-                          defaultProvince={userLocation.province ?? province}
+                          defaultProvince={resolvedUserProvince ?? province}
                           provinceNames={provinceNames}
                           signups={volunteerSignups}
                           onAddSignup={(entry) => setVolunteerSignups((all) => [entry, ...all])}
@@ -3511,7 +2925,7 @@ function App() {
                     tab={emergencyTab}
                     onTab={setEmergencyTab}
                     defaultName={name}
-                    defaultProvince={sosDraftProvince ?? userLocation.province ?? province}
+                    defaultProvince={sosDraftProvince ?? resolvedUserProvince ?? province}
                     defaultDisaster={disaster}
                     provinceNames={provinceNames}
                     disasters={disasters}
@@ -3584,7 +2998,7 @@ function App() {
               <div className="home-indicator">
                 <span />
               </div>
-              {screen !== 1 && splash === "done" && (
+              {splash === "done" && !(screen === 1 && scope === 0 && sheet) && (
                 <button
                   ref={chatButtonRef}
                   className={`chat-launcher chat-launcher-float${screen === 0 ? " no-nav" : ""}`}

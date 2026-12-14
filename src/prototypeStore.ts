@@ -1,6 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { provinceAt, provinceInfo } from "./DisasterFX";
-import { toProvinceMap } from "./WorldMap";
+import { resolveProvinceFromLatLon } from "./thailandGeo";
 
 /* =====================================================================
    Prototype state persistence (localStorage), real GPS helpers, and
@@ -106,32 +105,18 @@ export function haversineKm(
 
 /** Check whether coordinates fall roughly inside Thailand's map bounding box. */
 export function isInThailandBounds(lat: number, lon: number) {
-  return lat >= 5.5 && lat <= 20.6 && lon >= 97.2 && lon <= 105.7;
+  return lat >= 5.5 && lat <= 20.6 && lon >= 97.2 && lon <= 105.8;
 }
 
-/** Resolve Thailand SVG map position and nearest province name from real lat/lon. */
+/** Resolve exact province name from real WGS84 lat/lon using official Thailand GeoJSON. */
 export function locateOnThailandMap(lat: number, lon: number): {
-  x: number;
-  y: number;
+  lat: number;
+  lon: number;
   province: string | null;
   inThailand: boolean;
 } {
-  const inThailand = isInThailandBounds(lat, lon);
-  const [x, y] = toProvinceMap(lon, lat);
-  if (!inThailand) return { x, y, province: null, inThailand: false };
-  const direct = provinceAt(x, y);
-  if (direct) return { x, y, province: direct, inThailand: true };
-  // Near coastlines or borders, fall back to the nearest province anchor.
-  let best = provinceInfo[0];
-  let bestD = Infinity;
-  for (const p of provinceInfo) {
-    const d = (p.ax - x) ** 2 + (p.ay - y) ** 2;
-    if (d < bestD) {
-      bestD = d;
-      best = p;
-    }
-  }
-  return { x, y, province: best?.name ?? null, inThailand: true };
+  const { province, inThailand } = resolveProvinceFromLatLon(lat, lon);
+  return { lat, lon, province, inThailand };
 }
 
 export function formatThaiTimeNow() {

@@ -1,5 +1,5 @@
 import { Component, lazy, Suspense, type ReactNode } from "react";
-import { provinceAt } from "./DisasterFX";
+import { provinceAtLatLon } from "./thailandGeo";
 
 /* ข้อมูลทั้งหมดในไฟล์นี้เป็นข้อมูลจำลอง
    ไฟล์นี้อยู่ใน bundle หลัก (เบา) ส่วนลูกโลก 3 มิติ (three.js + ข้อมูลเส้นขอบโลก) แยกเป็น chunk
@@ -147,7 +147,7 @@ const placeContinent: Record<string, ContinentId> = {
 export const events: HazardEvent[] = [
   ...raw.map(([kind, place, lon, lat, value]) => ({ kind, place, lon, lat, value, continent: placeContinent[place] })),
   ...floods.map(([place, lon, lat, value, continent]) => ({ kind: "flood" as const, place, lon, lat, value, continent })),
-].map((e) => ({ ...e, province: provinceAt(...toProvinceMap(e.lon, e.lat)) }));
+].map((e) => ({ ...e, province: provinceAtLatLon(e.lat, e.lon) }));
 
 /** [level 2 from, level 3 from] */
 const thresholds: Record<HazardKind, [number, number]> = {
