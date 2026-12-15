@@ -94,6 +94,7 @@ const icons: Record<string, ReactNode> = {
   arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
   right: <path d="m9 18 6-6-6-6" />,
   down: <path d="m6 9 6 6 6-6" />,
+  up: <path d="m18 15-6-6-6 6" />,
   back: <path d="m15 18-6-6 6-6" />,
   bell: (
     <>
@@ -1951,18 +1952,16 @@ function App() {
                       {...panelSwipeHandlers}
                       aria-expanded={panelOpen}
                       aria-controls="map-control-panel"
+                      aria-label={
+                        panelOpen
+                          ? "เก็บแถบ"
+                          : `แสดงแถบ${scope === 0 ? ` ${disasters[disaster]}` : ""}`
+                      }
+                      title={panelOpen ? "เก็บแถบ" : "แสดงแถบ"}
                       onClick={() => setMapPanel(!panelOpen)}
-                      className="mx-auto mb-1.5 flex flex-none touch-pan-x items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--soft)] py-0.5 pr-2 pl-2.5 text-[10.5px] font-bold text-[var(--muted)] hover:bg-[var(--pale)]"
+                      className="mx-auto mb-1.5 flex h-6 w-12 flex-none touch-pan-x items-center justify-center rounded-full border border-[var(--line)] bg-[var(--soft)] text-[var(--muted)] transition-colors hover:bg-[var(--pale)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-ink)]"
                     >
-                      <span>
-                        {panelOpen ? "เก็บแถบ" : `${scope === 0 ? `${disasters[disaster]} · ` : ""}แสดงแถบ`}
-                      </span>
-                      <span
-                        aria-hidden="true"
-                        className={`inline-flex transition-transform duration-300 motion-reduce:transition-none ${panelOpen ? "rotate-180" : ""}`}
-                      >
-                        <Icon name="down" size={13} />
-                      </span>
+                      <Icon name={panelOpen ? "up" : "down"} size={18} />
                     </button>
                     {scope === 0 && (
                       <ThailandMap
