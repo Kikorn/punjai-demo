@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { ThailandMap, type GeoPin, type MapFocusCommand } from "./ThailandMap";
@@ -905,6 +906,8 @@ function App() {
   const [filter, setFilter] = useState("ทั้งหมด");
   const [newsSearch, setNewsSearch] = useState("");
   const [mapSearchOpen, setMapSearchOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true); // แถบควบคุมแผนที่ (ขอบเขต/แหล่งข้อมูล/ภัยพิบัติ/จังหวัด) เปิด-เก็บขึ้นด้านบน
+  const panelSwipe = useRef<{ x: number; y: number } | null>(null);
   const [mapSearchQuery, setMapSearchQuery] = useState("");
   const [donateTab, setDonateTab] = useState<"money" | "items" | "volunteer">("money");
   const [donateSearch, setDonateSearch] = useState("");
@@ -1252,6 +1255,29 @@ function App() {
     setPins((all) => [...all, pin]);
     selectPin(pin);
   }
+  function setMapPanel(open: boolean) {
+    setPanelOpen(open);
+    if (!open) setMapSearchOpen(false);
+  }
+  // ปัดขึ้น = เก็บแถบ, ปัดลง = เปิดแถบ (ไม่แย่งการแตะ select/ปุ่มด้านใน เพราะเช็กระยะปัดก่อน)
+  const panelSwipeHandlers = {
+    onPointerDown: (e: ReactPointerEvent) => {
+      panelSwipe.current = { x: e.clientX, y: e.clientY };
+    },
+    onPointerUp: (e: ReactPointerEvent) => {
+      const start = panelSwipe.current;
+      panelSwipe.current = null;
+      if (!start) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (Math.abs(dy) < 32 || Math.abs(dy) < Math.abs(dx) * 1.4) return;
+      setMapPanel(dy > 0);
+    },
+    onPointerCancel: () => {
+      panelSwipe.current = null;
+    },
+  };
+
   function pickProvince(next: string) {
     setActivePin(null);
     setProvince(next);
@@ -1714,197 +1740,230 @@ function App() {
                         </button>
                       </div>,
                     )}
-                    <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-1.5 grid flex-none grid-cols-2 gap-1 rounded-xl bg-[var(--soft)] p-1">
-                      {["ประเทศไทย", "ทั่วโลก"].map((label, i) => (
-                        <button
-                          key={label}
-                          type="button"
-                          aria-pressed={scope === i}
-                          className={`rounded-lg py-1.5 text-[12px] font-bold ${scope === i ? "bg-[var(--surface)] shadow-sm" : "text-[var(--muted)]"}`}
-                          onClick={() => {
-                            setScope(i);
-                            setEvent(null);
-                            setContinent(null);
-                            setRouting(false);
-                          }}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="mx-4 mb-1.5 flex flex-none items-center justify-between gap-1.5 text-[10.5px]">
+                    <div
+                      id="map-control-panel"
+                      {...panelSwipeHandlers}
+                      className={`grid flex-none touch-pan-x transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${
+                        panelOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
+                      }`}
+                    >
                       <div
-                        role="group"
-                        aria-label="แหล่งข้อมูลภัยพิบัติ"
-                        className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--soft)] p-0.5"
+                        inert={!panelOpen}
+                        className={`min-h-0 overflow-hidden transition-opacity duration-200 motion-reduce:transition-none ${
+                          panelOpen ? "opacity-100" : "opacity-0"
+                        }`}
                       >
-                        <button
-                          type="button"
-                          aria-pressed={dataMode === "live"}
-                          onClick={() => setDataMode("live")}
-                          className={`rounded-md px-2 py-0.5 font-bold ${
-                            dataMode === "live"
-                              ? "bg-[#16a34a] text-white"
-                              : "text-[var(--muted)]"
-                          }`}
-                        >
-                          ข้อมูลจริง
-                        </button>
-                        <button
-                          type="button"
-                          aria-pressed={dataMode === "demo"}
-                          onClick={() => setDataMode("demo")}
-                          className={`rounded-md px-2 py-0.5 font-bold ${
-                            dataMode === "demo"
-                              ? "bg-[var(--yellow)] text-[#24231e]"
-                              : "text-[var(--muted)]"
-                          }`}
-                        >
-                          จำลอง
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={openDataSourcesModal}
-                        className="flex min-w-0 items-center gap-1 truncate rounded-lg border border-[var(--line)] bg-[var(--soft)] px-2 py-1 font-bold text-[var(--text)] hover:bg-[var(--pale)]"
-                      >
-                        <span
-                          className={`h-1.5 w-1.5 flex-none rounded-full ${
-                            liveLoading
-                              ? "bg-[#eab308]"
-                              : liveFeed?.agencies.some((a) => a.status === "ok")
-                                ? "bg-[#16a34a]"
-                                : "bg-[#9ca3af]"
-                          }`}
-                        />
-                        <span className="truncate">
-                          {liveLoading
-                            ? "กำลังซิงค์ 3 หน่วยงาน..."
-                            : liveFeed
-                              ? `3 หน่วยงาน · ${liveFeed.fetchedLabel}`
-                              : "ดูแหล่งข้อมูล"}
-                        </span>
-                      </button>
-                    </div>
-                    <div className="disaster-control" style={scope ? { display: "none" } : undefined}>
-                      <label>
-                        <span className="water">
-                          <Icon name="water" size={18} />
-                        </span>
-                        <span className="select-prefix">เลือกประเภทภัยพิบัติ:</span>
-                        <select
-                          value={disaster}
-                          aria-label="เลือกประเภทภัยพิบัติ"
-                          onChange={(e) => {
-                            setDisaster(Number(e.target.value));
-                            setRouting(false);
-                          }}
-                        >
-                          {disasters.map((d, i) => (
-                            <option key={d} value={i}>
-                              {d}
-                            </option>
+                        <div role="group" aria-label="ขอบเขตแผนที่" className="mx-4 mb-1.5 grid flex-none grid-cols-2 gap-1 rounded-xl bg-[var(--soft)] p-1">
+                          {["ประเทศไทย", "ทั่วโลก"].map((label, i) => (
+                            <button
+                              key={label}
+                              type="button"
+                              aria-pressed={scope === i}
+                              className={`rounded-lg py-1.5 text-[12px] font-bold ${scope === i ? "bg-[var(--surface)] shadow-sm" : "text-[var(--muted)]"}`}
+                              onClick={() => {
+                                setScope(i);
+                                setEvent(null);
+                                setContinent(null);
+                                setRouting(false);
+                              }}
+                            >
+                              {label}
+                            </button>
                           ))}
-                        </select>
-                        <Icon name="down" size={15} />
-                      </label>
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        <label className="province-picker min-w-0 flex-1" style={{ marginTop: 0 }}>
-                          <span className="water">
-                            <Icon name="pin" size={17} />
-                          </span>
-                          <select
-                            aria-label="เลือกจังหวัดเพื่อดูความเสี่ยง"
-                            value={sheet ? province : ""}
-                            onChange={(e) => pickProvince(e.target.value)}
-                          >
-                            <option value="" disabled>
-                              เลือกจังหวัดเพื่อดูความเสี่ยง
-                            </option>
-                            {provinceNames.map((name) => (
-                              <option key={name} value={name}>
-                                {name} · {riskLabels[risksByProvince[name] ?? 0]}
-                              </option>
-                            ))}
-                          </select>
-                          <Icon name="down" size={15} />
-                        </label>
-                        <button
-                          type="button"
-                          aria-label="ค้นหาจังหวัด"
-                          aria-expanded={mapSearchOpen}
-                          title="ค้นหาจังหวัด"
-                          onClick={() => setMapSearchOpen((open) => !open)}
-                          className={`grid h-9 w-9 flex-none place-items-center rounded-[11px] border ${
-                            mapSearchOpen
-                              ? "border-[var(--yellow)] bg-[var(--yellow)] text-[#24231e]"
-                              : "border-[var(--line)] bg-[var(--soft)] text-[var(--text)]"
-                          }`}
-                        >
-                          <Icon name={mapSearchOpen ? "close" : "search"} size={16} />
-                        </button>
-                      </div>
-                      {mapSearchOpen && (
-                        <div className="mt-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-sm">
-                          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--soft)] px-2.5 py-1.5">
-                            <Icon name="search" size={14} />
-                            <input
-                              type="search"
-                              autoFocus
-                              value={mapSearchQuery}
-                              onChange={(e) => setMapSearchQuery(e.target.value)}
-                              placeholder="พิมพ์ชื่อจังหวัดหรือภาค..."
-                              aria-label="ค้นหาจังหวัดหรือภาค"
-                              className="w-full bg-transparent text-[12px] outline-none"
-                            />
-                            {mapSearchQuery && (
-                              <button
-                                type="button"
-                                aria-label="ล้างคำค้นหา"
-                                onClick={() => setMapSearchQuery("")}
-                                className="text-[var(--muted)]"
-                              >
-                                <Icon name="close" size={13} />
-                              </button>
-                            )}
-                          </div>
-                          <div className="mt-1.5 max-h-[132px] overflow-y-auto space-y-0.5">
-                            {filteredProvinceNames.length === 0 ? (
-                              <p className="py-2 text-center text-[11px] text-[var(--muted)]">
-                                ไม่พบจังหวัด “{mapSearchQuery}”
-                              </p>
-                            ) : (
-                              filteredProvinceNames.slice(0, 12).map((pName) => {
-                                const sev = risksByProvince[pName] ?? 0;
-                                return (
-                                  <button
-                                    key={pName}
-                                    type="button"
-                                    onClick={() => {
-                                      pickProvince(pName);
-                                      setMapSearchOpen(false);
-                                      setMapSearchQuery("");
-                                    }}
-                                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] hover:bg-[var(--pale)]"
-                                  >
-                                    <span className="font-bold">
-                                      {pName}{" "}
-                                      <small className="font-medium text-[var(--muted)]">
-                                      {thaiRegionOf(pName)}
-                                      </small>
-                                    </span>
-                                    <span className={`risk risk-${sev}`}>
-                                      <span />
-                                      {riskLabels[sev]}
-                                    </span>
-                                  </button>
-                                );
-                              })
-                            )}
-                          </div>
                         </div>
-                      )}
+                        <div className="mx-4 mb-1.5 flex flex-none items-center justify-between gap-1.5 text-[10.5px]">
+                          <div
+                            role="group"
+                            aria-label="แหล่งข้อมูลภัยพิบัติ"
+                            className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--soft)] p-0.5"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={dataMode === "live"}
+                              onClick={() => setDataMode("live")}
+                              className={`rounded-md px-2 py-0.5 font-bold ${
+                                dataMode === "live"
+                                  ? "bg-[#16a34a] text-white"
+                                  : "text-[var(--muted)]"
+                              }`}
+                            >
+                              ข้อมูลจริง
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={dataMode === "demo"}
+                              onClick={() => setDataMode("demo")}
+                              className={`rounded-md px-2 py-0.5 font-bold ${
+                                dataMode === "demo"
+                                  ? "bg-[var(--yellow)] text-[#24231e]"
+                                  : "text-[var(--muted)]"
+                              }`}
+                            >
+                              จำลอง
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={openDataSourcesModal}
+                            className="flex min-w-0 items-center gap-1 truncate rounded-lg border border-[var(--line)] bg-[var(--soft)] px-2 py-1 font-bold text-[var(--text)] hover:bg-[var(--pale)]"
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 flex-none rounded-full ${
+                                liveLoading
+                                  ? "bg-[#eab308]"
+                                  : liveFeed?.agencies.some((a) => a.status === "ok")
+                                    ? "bg-[#16a34a]"
+                                    : "bg-[#9ca3af]"
+                              }`}
+                            />
+                            <span className="truncate">
+                              {liveLoading
+                                ? "กำลังซิงค์ 3 หน่วยงาน..."
+                                : liveFeed
+                                  ? `3 หน่วยงาน · ${liveFeed.fetchedLabel}`
+                                  : "ดูแหล่งข้อมูล"}
+                            </span>
+                          </button>
+                        </div>
+                        <div className="disaster-control" style={scope ? { display: "none" } : undefined}>
+                          <label>
+                            <span className="water">
+                              <Icon name="water" size={18} />
+                            </span>
+                            <span className="select-prefix">เลือกประเภทภัยพิบัติ:</span>
+                            <select
+                              value={disaster}
+                              aria-label="เลือกประเภทภัยพิบัติ"
+                              onChange={(e) => {
+                                setDisaster(Number(e.target.value));
+                                setRouting(false);
+                              }}
+                            >
+                              {disasters.map((d, i) => (
+                                <option key={d} value={i}>
+                                  {d}
+                                </option>
+                              ))}
+                            </select>
+                            <Icon name="down" size={15} />
+                          </label>
+                          <div className="mt-1.5 flex items-center gap-1.5">
+                            <label className="province-picker min-w-0 flex-1" style={{ marginTop: 0 }}>
+                              <span className="water">
+                                <Icon name="pin" size={17} />
+                              </span>
+                              <select
+                                aria-label="เลือกจังหวัดเพื่อดูความเสี่ยง"
+                                value={sheet ? province : ""}
+                                onChange={(e) => pickProvince(e.target.value)}
+                              >
+                                <option value="" disabled>
+                                  เลือกจังหวัดเพื่อดูความเสี่ยง
+                                </option>
+                                {provinceNames.map((name) => (
+                                  <option key={name} value={name}>
+                                    {name} · {riskLabels[risksByProvince[name] ?? 0]}
+                                  </option>
+                                ))}
+                              </select>
+                              <Icon name="down" size={15} />
+                            </label>
+                            <button
+                              type="button"
+                              aria-label="ค้นหาจังหวัด"
+                              aria-expanded={mapSearchOpen}
+                              title="ค้นหาจังหวัด"
+                              onClick={() => setMapSearchOpen((open) => !open)}
+                              className={`grid h-9 w-9 flex-none place-items-center rounded-[11px] border ${
+                                mapSearchOpen
+                                  ? "border-[var(--yellow)] bg-[var(--yellow)] text-[#24231e]"
+                                  : "border-[var(--line)] bg-[var(--soft)] text-[var(--text)]"
+                              }`}
+                            >
+                              <Icon name={mapSearchOpen ? "close" : "search"} size={16} />
+                            </button>
+                          </div>
+                          {mapSearchOpen && (
+                            <div className="mt-1.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-sm">
+                              <div className="flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-[var(--soft)] px-2.5 py-1.5">
+                                <Icon name="search" size={14} />
+                                <input
+                                  type="search"
+                                  autoFocus
+                                  value={mapSearchQuery}
+                                  onChange={(e) => setMapSearchQuery(e.target.value)}
+                                  placeholder="พิมพ์ชื่อจังหวัดหรือภาค..."
+                                  aria-label="ค้นหาจังหวัดหรือภาค"
+                                  className="w-full bg-transparent text-[12px] outline-none"
+                                />
+                                {mapSearchQuery && (
+                                  <button
+                                    type="button"
+                                    aria-label="ล้างคำค้นหา"
+                                    onClick={() => setMapSearchQuery("")}
+                                    className="text-[var(--muted)]"
+                                  >
+                                    <Icon name="close" size={13} />
+                                  </button>
+                                )}
+                              </div>
+                              <div className="mt-1.5 max-h-[132px] overflow-y-auto space-y-0.5">
+                                {filteredProvinceNames.length === 0 ? (
+                                  <p className="py-2 text-center text-[11px] text-[var(--muted)]">
+                                    ไม่พบจังหวัด “{mapSearchQuery}”
+                                  </p>
+                                ) : (
+                                  filteredProvinceNames.slice(0, 12).map((pName) => {
+                                    const sev = risksByProvince[pName] ?? 0;
+                                    return (
+                                      <button
+                                        key={pName}
+                                        type="button"
+                                        onClick={() => {
+                                          pickProvince(pName);
+                                          setMapSearchOpen(false);
+                                          setMapSearchQuery("");
+                                        }}
+                                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-[11.5px] hover:bg-[var(--pale)]"
+                                      >
+                                        <span className="font-bold">
+                                          {pName}{" "}
+                                          <small className="font-medium text-[var(--muted)]">
+                                          {thaiRegionOf(pName)}
+                                          </small>
+                                        </span>
+                                        <span className={`risk risk-${sev}`}>
+                                          <span />
+                                          {riskLabels[sev]}
+                                        </span>
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </div>
+                    <button
+                      type="button"
+                      {...panelSwipeHandlers}
+                      aria-expanded={panelOpen}
+                      aria-controls="map-control-panel"
+                      onClick={() => setMapPanel(!panelOpen)}
+                      className="mx-auto mb-1.5 flex flex-none touch-pan-x items-center gap-1 rounded-full border border-[var(--line)] bg-[var(--soft)] py-0.5 pr-2 pl-2.5 text-[10.5px] font-bold text-[var(--muted)] hover:bg-[var(--pale)]"
+                    >
+                      <span>
+                        {panelOpen ? "เก็บแถบ" : `${scope === 0 ? `${disasters[disaster]} · ` : ""}แสดงแถบ`}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className={`inline-flex transition-transform duration-300 motion-reduce:transition-none ${panelOpen ? "rotate-180" : ""}`}
+                      >
+                        <Icon name="down" size={13} />
+                      </span>
+                    </button>
                     {scope === 0 && (
                       <ThailandMap
                         dark={dark}

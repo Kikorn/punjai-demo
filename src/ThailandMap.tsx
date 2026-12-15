@@ -954,7 +954,7 @@ export function ThailandMap({
       </div>
 
       {/* Bottom left legend — adapts between Risk mode and Street/Soi mode */}
-      <div className="pointer-events-none absolute bottom-2 left-2.5 z-10 flex flex-col gap-0.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-[10px] font-bold shadow-sm backdrop-blur-sm">
+      <div className="pointer-events-none absolute bottom-2 left-2.5 z-10 flex max-w-[calc(100%-5rem)] flex-col gap-0.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-[10px] font-bold shadow-sm backdrop-blur-sm">
         {isStreetView ? (
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1">

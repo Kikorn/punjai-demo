@@ -269,7 +269,7 @@ export function WorldMap({
             />
           </Suspense>
         </GlobeBoundary>
-        <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[calc(100%-1rem)] flex-col gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-[10.5px] shadow-sm">
+        <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[calc(100%-5rem)] flex-col gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-[10.5px] shadow-sm">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
             {legend.map(([kind, label]) => (
               <span key={kind}>
