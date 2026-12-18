@@ -1,0 +1,4 @@
+# Keep app logo and mascot available directly from source without Git LFS hydration.
+*.png -filter -diff -merge -text
+*.jpg -filter -diff -merge -text
+*.jpeg -filter -diff -merge -text

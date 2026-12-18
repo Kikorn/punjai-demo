@@ -1,16 +1,166 @@
-import { memo, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { CycloneIcon, QuakeIcon, RainIcon, SlopeIcon, hazardColor, provinceInfo } from "./DisasterFX";
-import { ASEAN_BORDERS, ASEAN_LAND, WORLD_BORDERS, WORLD_LAND } from "./worldGeo";
-import {
-  cachedLive,
-  loadLive,
-  simulatedEvents,
-  type HazardEvent,
-  type HazardKind,
-  type LiveResult,
-} from "./liveHazards";
+import { Component, lazy, Suspense, type ReactNode } from "react";
+import { provinceAtLatLon } from "./thailandGeo";
 
-export type { HazardEvent, HazardKind } from "./liveHazards";
+/* ข้อมูลเหตุการณ์ในไฟล์นี้ (events) เป็นชุดจำลองสำหรับโหมด "จำลอง" ส่วนโหมด "ข้อมูลจริง" ดึงจาก API ใน worldLive.ts
+   ไฟล์นี้อยู่ใน bundle หลัก (เบา) ส่วนลูกโลก 3 มิติ (three.js + ข้อมูลเส้นขอบโลก) แยกเป็น chunk
+   ที่โหลดเมื่อเปิดแท็บ "ทั่วโลก" เท่านั้น (ดู WorldGlobe.tsx) */
+
+/* ---------- 7 ทวีป ---------- */
+
+export type ContinentId =
+  | "asia"
+  | "africa"
+  | "north-america"
+  | "south-america"
+  | "europe"
+  | "oceania"
+  | "antarctica";
+
+export type Continent = {
+  id: ContinentId;
+  /** ชื่อเต็ม ใช้ในแผ่นรายละเอียดและ aria-label */
+  name: string;
+  /** ชื่อสั้น ใช้บนปุ่ม chip */
+  short: string;
+  /** จุดกึ่งกลางที่ลูกโลกหมุนไปหาเมื่อเลือกทวีป (องศา) */
+  lon: number;
+  lat: number;
+  /** ระยะกล้องเมื่อเลือกทวีป เทียบกับระยะที่เห็นทั้งลูก (เล็กกว่า = ซูมเข้ามากกว่า) */
+  zoom: number;
+};
+
+const continentList: Continent[] = [
+  { id: "asia", name: "เอเชีย", short: "เอเชีย", lon: 92, lat: 32, zoom: 0.62 },
+  { id: "africa", name: "แอฟริกา", short: "แอฟริกา", lon: 20, lat: 3, zoom: 0.62 },
+  { id: "north-america", name: "อเมริกาเหนือ", short: "อเมริกาเหนือ", lon: -100, lat: 45, zoom: 0.62 },
+  { id: "south-america", name: "อเมริกาใต้", short: "อเมริกาใต้", lon: -60, lat: -15, zoom: 0.66 },
+  { id: "europe", name: "ยุโรป", short: "ยุโรป", lon: 15, lat: 52, zoom: 0.6 },
+  { id: "oceania", name: "ออสเตรเลีย (โอเชียเนีย)", short: "ออสเตรเลีย", lon: 140, lat: -25, zoom: 0.66 },
+  { id: "antarctica", name: "แอนตาร์กติกา", short: "แอนตาร์กติกา", lon: 0, lat: -74, zoom: 0.62 },
+];
+export const continents: readonly Continent[] = continentList;
+export const continentById = Object.fromEntries(continentList.map((c) => [c.id, c])) as Record<ContinentId, Continent>;
+
+/* ---------- เหตุการณ์จำลอง ---------- */
+
+// พิกัดจริง <-> พิกัดแผนที่จังหวัด (Mercator เทียบกับกรอบประเทศไทย)
+const merc = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+export const toProvinceMap = (lon: number, lat: number): [number, number] => [
+  23.2 + ((lon - 97.343) / 8.293) * 547.8,
+  52.3 + ((merc(20.465) - merc(lat)) / (merc(20.465) - merc(5.613))) * 1022,
+];
+
+export type HazardKind = "quake" | "storm" | "rain" | "landslide" | "flood";
+export type HazardEvent = {
+  kind: HazardKind;
+  place: string;
+  lon: number;
+  lat: number;
+  /** quake: magnitude, storm: wind km/h, rain: mm per 24 h, landslide: 3-day rainfall mm, flood: water depth cm */
+  value: number;
+  province: string | null;
+  /** ทวีปที่เหตุการณ์นี้สังกัด (เหตุการณ์กลางทะเลนับเข้าทวีปที่ใกล้ที่สุด) */
+  continent: ContinentId;
+  /* ฟิลด์ด้านล่างมีเฉพาะเหตุการณ์จริงจาก API (ดู worldLive.ts) */
+  /** รหัสไม่ซ้ำ ใช้เป็น key ของจุดบนลูกโลก */
+  id?: string;
+  /** ระดับ 1-3 ที่กำหนดเอง ใช้เมื่อแหล่งข้อมูลไม่มีค่าตัวเลขตามเกณฑ์ของชนิดภัย */
+  level?: 1 | 2 | 3;
+  /** ข้อความหัวข้อที่กำหนดเอง แทนข้อความจากสูตรตามชนิดภัย */
+  title?: string;
+  /** ชื่อแหล่งข้อมูล เช่น USGS (ไม่มี = ข้อมูลจำลอง) */
+  source?: string;
+  /** ลิงก์ไปหน้าเหตุการณ์ต้นทาง */
+  url?: string;
+  /** เวลาเกิดเหตุ/เวลาที่อ่านค่า (ms) */
+  time?: number;
+};
+const raw: [HazardKind, string, number, number, number][] = [
+  ["quake", "เชียงราย", 99.85, 19.9, 4.1],
+  ["quake", "ตอนกลางของเมียนมา", 96, 21.9, 5.8],
+  ["quake", "นอกฝั่งสุมาตรา", 95.8, 3.3, 6.4],
+  ["quake", "เกาะมินดาเนา", 126.5, 7, 6.1],
+  ["quake", "นอกฝั่งญี่ปุ่น", 143, 38, 6.8],
+  ["quake", "ตอนกลางของชิลี", -72, -33, 6.2],
+  ["quake", "ตุรกี", 37, 37.5, 5.4],
+  ["storm", "อุบลราชธานี", 104.9, 15.3, 55],
+  ["storm", "ทะเลจีนใต้", 112, 16, 95],
+  ["storm", "ทะเลฟิลิปปินส์", 130, 15, 185],
+  ["storm", "อ่าวเบงกอล", 91, 15.5, 120],
+  ["storm", "มหาสมุทรแอตแลนติก", -62, 22, 150],
+  ["storm", "มหาสมุทรอินเดียใต้", 62, -17, 110],
+  ["rain", "สุราษฎร์ธานี", 99.3, 9.1, 135],
+  ["rain", "ภาคเหนือของเวียดนาม", 105.8, 21.2, 95],
+  ["rain", "ตอนเหนือของออสเตรเลีย", 133, -14, 160],
+  ["rain", "ตอนใต้ของบราซิล", -51.5, -28.5, 170],
+  ["landslide", "เพชรบูรณ์", 101.1, 16.4, 240],
+  ["landslide", "ชวาตะวันตก", 107.3, -6.9, 310],
+  ["landslide", "ยูนนาน", 101.5, 25.5, 210],
+  ["landslide", "ตอนใต้ของเปรู", -72, -14, 330],
+];
+/* อุทกภัย (จำลอง): [สถานที่, ลองจิจูด, ละติจูด, ระดับน้ำ ซม., ทวีป] */
+const floods: [string, number, number, number, ContinentId][] = [
+  ["กรุงเทพมหานคร", 100.5, 13.75, 70, "asia"],
+  ["พระนครศรีอยุธยา", 100.57, 14.35, 130, "asia"],
+  ["หาดใหญ่", 100.47, 7.0, 150, "asia"],
+  ["บังกลาเทศ", 89.9, 24.2, 180, "asia"],
+  ["ปากีสถานตอนใต้", 68.4, 26, 140, "asia"],
+  ["อินเดียตอนเหนือ", 82, 26, 110, "asia"],
+  ["จีนตอนกลาง", 113, 30, 135, "asia"],
+  ["กัมพูชา", 104.9, 11.6, 90, "asia"],
+  ["ฟิลิปปินส์ (ลูซอน)", 121, 15.5, 125, "asia"],
+  ["ญี่ปุ่นตอนใต้", 130.7, 33, 80, "asia"],
+  ["เยอรมนีตะวันตก", 7, 50.5, 120, "europe"],
+  ["อิตาลีตอนเหนือ", 11.5, 44.5, 85, "europe"],
+  ["สเปนตะวันออก", -0.4, 39.4, 160, "europe"],
+  ["โปแลนด์", 17, 51, 95, "europe"],
+  ["สหราชอาณาจักร", -1.5, 53.5, 65, "europe"],
+  ["ไนจีเรีย", 6.7, 7.8, 130, "africa"],
+  ["ซูดานใต้", 31, 8, 125, "africa"],
+  ["เคนยา", 39.5, -1.5, 90, "africa"],
+  ["โมซัมบิก", 35, -18, 170, "africa"],
+  ["ลิเบียตะวันออก", 22.6, 32.7, 75, "africa"],
+  ["ลุ่มน้ำมิสซิสซิปปี", -90.5, 33, 110, "north-america"],
+  ["เท็กซัส", -97.5, 30, 130, "north-america"],
+  ["แคนาดาตะวันตก", -122, 49.2, 70, "north-america"],
+  ["เม็กซิโกตอนใต้", -93, 18, 100, "north-america"],
+  ["ลุ่มน้ำแอมะซอน", -60, -3.1, 140, "south-america"],
+  ["โคลอมเบีย", -74.8, 9, 85, "south-america"],
+  ["อาร์เจนตินา", -59, -34, 75, "south-america"],
+  ["ควีนส์แลนด์", 146, -20, 120, "oceania"],
+  ["นิวเซาท์เวลส์", 151, -31, 100, "oceania"],
+  ["นิวซีแลนด์", 176, -38.5, 65, "oceania"],
+];
+/* ทวีปของแต่ละเหตุการณ์ (ระบุเองเพราะหลายจุดอยู่กลางทะเล จึงใช้ point-in-polygon ไม่ได้)
+   ตุรกีจัดเป็นเอเชีย, มหาสมุทรอินเดียใต้ (ใกล้มอริเชียส/เรอูนียง) จัดเป็นแอฟริกา,
+   มหาสมุทรแอตแลนติก (ใกล้หมู่เกาะแคริบเบียน) จัดเป็นอเมริกาเหนือ */
+const placeContinent: Record<string, ContinentId> = {
+  เชียงราย: "asia",
+  ตอนกลางของเมียนมา: "asia",
+  นอกฝั่งสุมาตรา: "asia",
+  เกาะมินดาเนา: "asia",
+  นอกฝั่งญี่ปุ่น: "asia",
+  ตอนกลางของชิลี: "south-america",
+  ตุรกี: "asia",
+  อุบลราชธานี: "asia",
+  ทะเลจีนใต้: "asia",
+  ทะเลฟิลิปปินส์: "asia",
+  อ่าวเบงกอล: "asia",
+  มหาสมุทรแอตแลนติก: "north-america",
+  มหาสมุทรอินเดียใต้: "africa",
+  สุราษฎร์ธานี: "asia",
+  ภาคเหนือของเวียดนาม: "asia",
+  ตอนเหนือของออสเตรเลีย: "oceania",
+  ตอนใต้ของบราซิล: "south-america",
+  เพชรบูรณ์: "asia",
+  ชวาตะวันตก: "asia",
+  ยูนนาน: "asia",
+  ตอนใต้ของเปรู: "south-america",
+};
+export const events: HazardEvent[] = [
+  ...raw.map(([kind, place, lon, lat, value]) => ({ kind, place, lon, lat, value, continent: placeContinent[place] })),
+  ...floods.map(([place, lon, lat, value, continent]) => ({ kind: "flood" as const, place, lon, lat, value, continent })),
+].map((e) => ({ ...e, province: provinceAtLatLon(e.lat, e.lon) }));
 
 /** [level 2 from, level 3 from] */
 const thresholds: Record<HazardKind, [number, number]> = {
@@ -18,327 +168,161 @@ const thresholds: Record<HazardKind, [number, number]> = {
   storm: [63, 118],
   rain: [90, 150],
   landslide: [200, 300],
+  flood: [60, 120],
 };
-const titles: Record<HazardKind, (v: number | null) => string> = {
-  quake: (v) => (v === null ? "แผ่นดินไหว" : `แผ่นดินไหว ขนาด ${v.toFixed(1)}`),
-  storm: (v) => (v === null ? "พายุ" : `พายุ ลม ${v} กม./ชม.`),
-  rain: (v) => (v === null ? "น้ำท่วม" : `ฝนตกหนัก ${v} มม./24 ชม.`),
-  landslide: (v) => (v === null ? "ดินถล่ม" : `ดินถล่ม ฝนสะสม ${v} มม.`),
+const titles: Record<HazardKind, (v: number) => string> = {
+  quake: (v) => `แผ่นดินไหว ขนาด ${v}`,
+  storm: (v) => `พายุ ลม ${v} กม./ชม.`,
+  rain: (v) => `ฝนตกหนัก ${v} มม./24 ชม.`,
+  landslide: (v) => `ดินถล่ม ฝนสะสม ${v} มม.`,
+  flood: (v) => `อุทกภัย ระดับน้ำ ${v} ซม.`,
 };
-export const eventTitle = (e: HazardEvent) => titles[e.kind](e.value);
-/** 1 เฝ้าระวัง, 2 ปานกลาง, 3 สูง (แหล่งข้อมูลที่ไม่ให้ค่าความรุนแรงมาจะอยู่ที่ระดับ 1) */
+export const eventTitle = (e: HazardEvent) => e.title ?? titles[e.kind](e.value);
 export const eventLevel = (e: HazardEvent) => {
-  if (e.value === null) return 1;
+  if (e.level) return e.level;
   const [a, b] = thresholds[e.kind];
   return e.value >= b ? 3 : e.value >= a ? 2 : 1;
 };
 /** Which tab of the province map (0 flood, 1 quake, 2 storm/rain, 3 landslide) shows this event. */
 export const eventDisaster = (e: HazardEvent) =>
-  e.kind === "quake" ? 1 : e.kind === "landslide" ? 3 : e.kind === "rain" && e.value === null ? 0 : 2;
-export const eventSourceLabel = (e: HazardEvent) =>
-  e.source === "จำลอง" ? "ข้อมูลจำลอง" : `ข้อมูลจริง · ${e.source}`;
-export const eventTime = (e: HazardEvent) =>
-  e.time === undefined
-    ? ""
-    : `${new Date(e.time).toLocaleString("th-TH", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "Asia/Bangkok",
-      })} น.`;
+  e.kind === "flood" ? 0 : e.kind === "quake" ? 1 : e.kind === "landslide" ? 3 : 2;
+/** ลำดับความสำคัญ (ระดับก่อน แล้วค่อยดูความแรงเทียบเกณฑ์) ใช้เลือกว่าจะโชว์จุดไหนก่อนเมื่อซูมออก */
+export const eventRank = (e: HazardEvent) => eventLevel(e) + e.value / thresholds[e.kind][1] / 10 + (e.kind === "flood" ? 0.6 : 0); // ให้อุทกภัยโชว์ก่อนเมื่อจุดซ้อนกัน
 
-// สีเดียวกับแผนที่จังหวัด (hazardColor ใน DisasterFX)
-const color: Record<HazardKind, string> = {
-  quake: hazardColor.quake,
-  storm: hazardColor.storm,
-  rain: hazardColor.rain,
-  landslide: hazardColor.landslide,
+export const color: Record<HazardKind, string> = {
+  quake: "#d64541",
+  storm: "#2870e0",
+  rain: "#0f9aa8",
+  landslide: "#a0693a",
+  flood: "#0a3fa8",
 };
 // ring pulse period per kind (quake is snappy, storm is slow and wide)
-const ringSecs: Record<HazardKind, number> = { quake: 1.9, storm: 3, rain: 2.6, landslide: 2.2 };
+export const ringSecs: Record<HazardKind, number> = { quake: 1.9, storm: 3, rain: 2.6, landslide: 2.2, flood: 2.4 };
 const legend: [HazardKind, string][] = [
+  ["flood", "อุทกภัย"],
   ["quake", "แผ่นดินไหว"],
   ["storm", "พายุ"],
-  ["rain", "ฝน/น้ำท่วม"],
+  ["rain", "ฝนตก"],
   ["landslide", "ดินถล่ม"],
 ];
 
-const VIEW = {
-  world: { box: [-180, -80, 360, 140], mx: 0, my: 0, sizes: [0, 14, 17, 21], cap: 40 },
-  // จอแนวตั้งเห็นพื้นที่เหนือ/ใต้กรอบมากกว่ากรอบปกติ จึงเผื่อขอบด้านเหนือ-ใต้ไว้มากกว่าด้านข้าง
-  asean: { box: [88, -30, 56, 42], mx: 14, my: 25, sizes: [0, 20, 25, 30], cap: 45 },
-} as const;
+/* ---------- คอมโพเนนต์ ---------- */
 
-/** Badge size (screen px) per severity level, and which events to draw for this view. */
-function layout(world: boolean, selected: HazardEvent | null, events: HazardEvent[]) {
-  const v = world ? VIEW.world : VIEW.asean;
-  const [x0, y0, w, h] = v.box;
-  const px = w / 360;
-  const inView = events.filter(
-    (e) =>
-      e.lon > x0 - v.mx && e.lon < x0 + w + v.mx &&
-      -e.lat > y0 - v.my && -e.lat < y0 + h + v.my,
+// three.js และข้อมูลเส้นขอบโลกอยู่ใน chunk นี้ โหลดเมื่อเปิดแท็บ "ทั่วโลก" เท่านั้น
+const WorldGlobe = lazy(() => import("./WorldGlobe"));
+
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <div role="status" className="grid h-full w-full place-items-center px-6 text-center text-[12px] font-semibold text-[var(--muted)]">
+      {children}
+    </div>
   );
-  // Strongest first. World view is tiny, so it only takes events of level 2+ (or ones the source gives
-  // no strength for); both views skip any event that would sit on top of one already shown, which
-  // keeps the number of animated nodes small and every icon readable.
-  const rank = (e: HazardEvent) =>
-    eventLevel(e) + (e.value === null ? 0.5 : e.value / thresholds[e.kind][1] / 10);
-  const pool = world ? inView.filter((e) => eventLevel(e) >= 2 || e.value === null) : inView;
-  let shown: HazardEvent[] = [];
-  for (const e of [...pool].sort((a, b) => rank(b) - rank(a))) {
-    if (shown.length >= v.cap) break;
-    const si = v.sizes[eventLevel(e)];
-    const clear = shown.every((o) => {
-      const d = Math.hypot(e.lon - o.lon, e.lat - o.lat) / px;
-      return d >= ((si + v.sizes[eventLevel(o)]) / 2) * 0.9;
-    });
-    if (clear) shown.push(e);
+}
+
+/** โหลด chunk ลูกโลกไม่สำเร็จ (เช่นออฟไลน์) ก็ยังใช้ปุ่มเลือกทวีปได้ */
+class GlobeBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
-  const sel = selected && inView.find((e) => e.id === selected.id);
-  if (sel && !shown.includes(sel)) shown = [...shown, sel];
-  // strongest drawn last (on top); the selected one is always on top
-  const ordered = [...shown].sort((a, b) => eventLevel(a) - eventLevel(b));
-  if (sel && ordered.includes(sel)) ordered.push(...ordered.splice(ordered.indexOf(sel), 1));
-  return { px, sizes: v.sizes, list: ordered };
+  render() {
+    return this.state.failed ? <Notice>โหลดลูกโลก 3 มิติไม่สำเร็จ ลองรีเฟรชหน้านี้ หรือเลือกทวีปจากปุ่มด้านบน</Notice> : this.props.children;
+  }
 }
-
-function Glyph({ kind }: { kind: HazardKind }) {
-  if (kind === "quake") return <QuakeIcon />;
-  if (kind === "storm") return <CycloneIcon />;
-  if (kind === "rain") return <RainIcon />;
-  return <SlopeIcon />;
-}
-
-/* One animated marker. Everything that moves is a CSS animation on transform / opacity (see .wm-* and
-   .fx-* in index.css): no timers, no requestAnimationFrame, no SMIL, nothing runs in JavaScript. */
-const Marker = memo(function Marker({
-  e, size, px, rings, index, on, onSelect,
-}: {
-  e: HazardEvent;
-  size: number;
-  px: number;
-  rings: number;
-  index: number;
-  on: boolean;
-  onSelect: (e: HazardEvent) => void;
-}) {
-  const k = (size * px) / 24; // the 24 x 24 badge -> `size` screen px
-  const hit = (Math.max(size / 2, 16) * 24) / size; // >= 32 px tap target
-  const secs = ringSecs[e.kind];
-  return (
-    <g
-      role="button"
-      tabIndex={0}
-      aria-label={`${eventTitle(e)} ${e.place}`}
-      className="cursor-pointer"
-      transform={`translate(${e.lon} ${-e.lat}) scale(${k})`}
-      onClick={() => onSelect(e)}
-      onKeyDown={(ev) => {
-        if (ev.key !== "Enter" && ev.key !== " ") return;
-        ev.preventDefault();
-        onSelect(e);
-      }}
-    >
-      <circle r={hit} fill="transparent" pointerEvents="all" />
-      <g pointerEvents="none">
-        {Array.from({ length: rings }, (_, i) => (
-          <circle
-            key={i}
-            className="wm-ring"
-            r="12"
-            fill="none"
-            stroke={color[e.kind]}
-            strokeWidth="1.6"
-            vectorEffect="non-scaling-stroke"
-            style={{ "--dur": `${secs}s`, "--delay": `${(index % 5) * 0.35 + i * (secs / 2)}s` } as CSSProperties}
-          />
-        ))}
-        <g className="fx-pop" style={{ "--d": `${0.1 + index * 0.05}s` } as CSSProperties}>
-          <Glyph kind={e.kind} />
-        </g>
-        {e.kind === "storm" && (
-          <path
-            className="wm-bolt"
-            d="M9.4-12.4L5.4-6.2h2.8L6-.4l4.6-7H7.8l2-5Z"
-            fill="#ffd43b"
-            stroke="#a8740f"
-            strokeWidth=".5"
-            strokeLinejoin="round"
-            style={{ "--delay": `${(index % 4) * 0.8}s` } as CSSProperties}
-          />
-        )}
-        {on && (
-          <circle r="15.5" fill="none" stroke="var(--text)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        )}
-      </g>
-    </g>
-  );
-});
-
-/** ประเทศไทยบนแผนที่โลก: รูปจังหวัดจริง ระบายสีตามระดับความเสี่ยงด้วยชุดสีเดียวกับแผนที่จังหวัด */
-const ThailandLayer = memo(function ThailandLayer({
-  risks,
-  palette,
-  onProvince,
-}: {
-  risks: number[];
-  palette: readonly string[];
-  onProvince: (name: string) => void;
-}) {
-  return (
-    <g transform="translate(97.343 -20.465) scale(0.015140 0.014532) translate(-23.2 -52.3)">
-      {provinceInfo.map((p) => {
-        const sev = risks[p.i] ?? 0;
-        return (
-          <path
-            key={p.name}
-            className={`wm-th sev-${sev}`}
-            d={p.path}
-            fill={palette[sev]}
-            onClick={() => onProvince(p.name)}
-          />
-        );
-      })}
-    </g>
-  );
-});
-
-type Feed =
-  | { phase: "loading" }
-  | { phase: "live"; result: LiveResult; refreshing: boolean }
-  | { phase: "offline" };
-
-/** ดึงข้อมูลจริงตอนเปิดแผนที่ (ใช้ซ้ำจากแคช 10 นาที) และมีปุ่มอัปเดตเอง */
-function useFeed() {
-  const [feed, setFeed] = useState<Feed>(() => {
-    const c = cachedLive();
-    return c ? { phase: "live", result: c, refreshing: false } : { phase: "loading" };
-  });
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    if (round === 0 && cachedLive()) return;
-    let stale = false;
-    const ac = new AbortController();
-    const timer = window.setTimeout(() => ac.abort(), 15000);
-    setFeed((f) => (f.phase === "live" ? { ...f, refreshing: true } : { phase: "loading" }));
-    loadLive(ac.signal)
-      .then((result) => !stale && setFeed({ phase: "live", result, refreshing: false }))
-      .catch(() => !stale && setFeed((f) => (f.phase === "live" ? { ...f, refreshing: false } : { phase: "offline" })))
-      .finally(() => window.clearTimeout(timer));
-    return () => {
-      stale = true;
-      ac.abort();
-      window.clearTimeout(timer);
-    };
-  }, [round]);
-  return { feed, refresh: () => setRound((r) => r + 1) };
-}
-
-const hhmm = (t: number) =>
-  `${new Date(t).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" })} น.`;
-
-const NO_EVENTS: HazardEvent[] = [];
 
 export function WorldMap({
-  world,
+  events,
+  live,
+  notice,
   selected,
+  continent,
+  focusTick,
+  dark,
   onSelect,
   onProvince,
-  provinceRisk,
-  thaiLabel,
-  palette,
+  onContinent,
 }: {
-  world: boolean;
+  /** เหตุการณ์ที่จะแสดงบนลูกโลก (จริงจาก API หรือชุดจำลอง) */
+  events: HazardEvent[];
+  /** true = ข้อมูลจริง (ป้ายมุมล่างจะไม่เขียนว่าจำลอง) */
+  live: boolean;
+  /** ข้อความสถานะบนลูกโลก เช่น กำลังโหลด / โหลดไม่สำเร็จ */
+  notice?: string | null;
   selected: HazardEvent | null;
+  continent: ContinentId | null;
+  /** เปลี่ยนค่าทุกครั้งที่กดเลือกทวีป (แม้เป็นทวีปเดิม) เพื่อสั่งให้ลูกโลกหมุนกลับมาหาทวีปที่เลือก */
+  focusTick: number;
+  dark: boolean;
   onSelect: (e: HazardEvent) => void;
   onProvince: (name: string) => void;
-  /** ระดับความเสี่ยง 0-3 ของแต่ละจังหวัด (ลำดับเดียวกับ provinceInfo) */
-  provinceRisk: number[];
-  /** ชื่อภัยที่ใช้ระบายสีประเทศไทย (ภัยที่เลือกอยู่ในแผนที่จังหวัด) */
-  thaiLabel: string;
-  /** สีระดับ 0-3 ชุดเดียวกับแผนที่จังหวัด */
-  palette: readonly string[];
+  onContinent: (id: ContinentId | null) => void;
 }) {
-  const { feed, refresh } = useFeed();
-  const events = feed.phase === "live" ? feed.result.events : feed.phase === "offline" ? simulatedEvents : NO_EVENTS;
-  const box = (world ? VIEW.world : VIEW.asean).box.join(" ");
-  const { px, sizes, list } = useMemo(() => layout(world, selected, events), [world, selected, events]);
-  const status =
-    feed.phase === "loading"
-      ? "กำลังโหลดข้อมูลจริง…"
-      : feed.phase === "offline"
-        ? "ดึงข้อมูลจริงไม่ได้ · แสดงข้อมูลจำลอง"
-        : `ข้อมูลจริง ${feed.result.ok.join(" + ")} · อัปเดต ${hhmm(feed.result.at)}${
-            feed.result.failed.length ? ` · ดึง ${feed.result.failed.join(", ")} ไม่ได้` : ""
-          }`;
   return (
-    <div className="relative min-h-[154px] flex-1 overflow-hidden bg-[var(--map-land)]">
-      {/* base map: drawn once, never animated, so it is never repainted */}
-      <svg viewBox={box} className="block h-full w-full" aria-label={world ? "แผนที่โลก" : "แผนที่อาเซียน"}>
-        {/* ชายฝั่งและเส้นพรมแดนจริง (Natural Earth) */}
-        <path
-          d={world ? WORLD_LAND : ASEAN_LAND}
-          fill="var(--wm-land)"
-          fillRule="evenodd"
-          stroke="var(--wm-coast)"
-          strokeWidth="0.8"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-        <path
-          d={world ? WORLD_BORDERS : ASEAN_BORDERS}
-          fill="none"
-          stroke="var(--wm-line)"
-          strokeWidth="0.6"
-          vectorEffect="non-scaling-stroke"
-        />
-        {/* ประเทศไทย: ใช้รูปจังหวัดจริง สีตามความเสี่ยง แตะแล้วเข้าแผนที่จังหวัด */}
-        <ThailandLayer risks={provinceRisk} palette={palette} onProvince={onProvince} />
-      </svg>
-      {/* animated markers: their own layer on top (same viewBox), so only this small layer repaints */}
-      <svg viewBox={box} className="wm-fx pointer-events-none absolute inset-0 h-full w-full">
-        {list.map((e, i) => (
-          <Marker
-            key={e.id}
-            e={e}
-            size={sizes[eventLevel(e)]}
-            px={px}
-            rings={!world && eventLevel(e) === 3 ? 2 : 1}
-            index={i}
-            on={selected?.id === e.id}
-            onSelect={onSelect}
-          />
+    <div className="relative flex min-h-[154px] flex-1 flex-col overflow-hidden bg-[var(--soft)]">
+      {/* ปุ่มเลือกทวีป: ใช้แทนการกดบนลูกโลกได้ (คีย์บอร์ด / จอเล็ก / แอนตาร์กติกากดยาก) */}
+      <div role="group" aria-label="เลือกทวีป" className="flex flex-none gap-1.5 overflow-x-auto px-3 py-2 [scrollbar-width:none]">
+        {continents.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            aria-pressed={continent === c.id}
+            aria-label={c.name}
+            className={`min-h-[30px] flex-none rounded-full border px-3 text-[11.5px] font-bold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--text)] ${
+              continent === c.id
+                ? "border-[#b45309] bg-[#fde047] text-[#3b2a00]"
+                : "border-[var(--line)] bg-[var(--surface)] text-[var(--muted)]"
+            }`}
+            onClick={() => onContinent(c.id)}
+          >
+            {c.short}
+          </button>
         ))}
-      </svg>
-      <button
-        type="button"
-        className="absolute right-2 top-2 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-bold shadow-sm disabled:opacity-60"
-        disabled={feed.phase === "loading" || (feed.phase === "live" && feed.refreshing)}
-        onClick={refresh}
-        aria-label="อัปเดตข้อมูลจริงอีกครั้ง"
-      >
-        ↻ อัปเดต
-      </button>
-      <div className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-lg bg-[var(--surface)] px-2.5 py-1.5 text-[11px]">
-        {legend.map(([kind, label]) => (
-          <span key={kind}>
-            <b style={{ color: color[kind] }}>●</b> {label}
-          </span>
-        ))}
-        <span className="inline-flex items-center gap-1">
-          ไทย ({thaiLabel}): ต่ำ
-          <i
-            className="inline-block h-[6px] w-10 rounded-full border border-[#aa5a421c]"
-            style={{ background: `linear-gradient(90deg, ${palette.join(", ")})` }}
-          />
-          สูง
-        </span>
-        <span className="basis-full" role="status">
-          {status}
-        </span>
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <GlobeBoundary>
+          <Suspense fallback={<Notice>กำลังโหลดลูกโลก…</Notice>}>
+            <WorldGlobe
+              events={events}
+              selected={selected}
+              continent={continent}
+              focusTick={focusTick}
+              dark={dark}
+              onSelect={onSelect}
+              onProvince={onProvince}
+              onContinent={onContinent}
+            />
+          </Suspense>
+        </GlobeBoundary>
+        {notice && (
+          <div
+            role="status"
+            className="pointer-events-none absolute top-2 left-1/2 z-20 max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-full border border-[var(--line)] bg-[var(--surface)]/95 px-3 py-1 text-center text-[11px] font-bold shadow-sm"
+          >
+            {notice}
+          </div>
+        )}
+        <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[calc(100%-5rem)] flex-col gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-[10.5px] shadow-sm">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            {legend.map(([kind, label]) => (
+              <span key={kind}>
+                <b style={{ color: color[kind] }}>●</b> {label}
+              </span>
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5 border-t border-[var(--line)] pt-1 font-bold">
+            <span>ระดับความเสี่ยง</span>
+            <span className="font-semibold text-[var(--muted)]">ต่ำ</span>
+            <span
+              aria-hidden="true"
+              className="inline-block h-[7px] w-14 rounded-full border border-[#8b182233]"
+              style={{
+                background: "linear-gradient(90deg, #ffffff 0%, #f8c6bd 35%, #df5348 68%, #8b1822 100%)",
+              }}
+            />
+            <span className="font-semibold text-[var(--muted)]">สูง</span>
+            <span className="ml-auto font-medium text-[var(--muted)]">{live ? "· ข้อมูลจริง" : "· จำลอง"}</span>
+          </div>
+        </div>
       </div>
     </div>
   );

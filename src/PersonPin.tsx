@@ -158,7 +158,7 @@ export function PersonThrower({
     <>
       <button
         type="button"
-        className="absolute right-[62px] bottom-[10px] grid h-[45px] w-[45px] cursor-grab touch-none place-items-center rounded-full border border-[#f4bb06] bg-[var(--pale)] shadow-[0_4px_12px_#3e301a38] transition duration-200 hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[0_6px_16px_#3e301a4d] active:scale-95 active:cursor-grabbing"
+        className="absolute right-[66px] bottom-[10px] grid h-[46px] w-[46px] cursor-grab touch-none place-items-center rounded-full border border-[#f4bb06] bg-[var(--pale)] shadow-[0_4px_12px_#3e301a38] transition duration-200 hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[0_6px_16px_#3e301a4d] active:scale-95 active:cursor-grabbing"
         aria-label="โยนคนลงแผนที่เพื่อปักหมุด"
         title="ลากแล้วโยนลงแผนที่เพื่อปักหมุด"
         onPointerDown={onPointerDown}
