@@ -3,7 +3,6 @@ import { CycloneIcon, FloodIcon, QuakeIcon, RainIcon, SlopeIcon } from "./Disast
 import {
   color,
   eventLevel,
-  events,
   eventTitle,
   ringSecs,
   type ContinentId,
@@ -17,6 +16,7 @@ import { createGlobe, MARKER_PX, type GlobeHandle } from "./globeScene";
    ไฟล์นี้ดูแลวงจรชีวิต (สร้าง/ล้าง) และหน้าตาของจุดเหตุการณ์ */
 
 type Props = {
+  events: HazardEvent[];
   selected: HazardEvent | null;
   continent: ContinentId | null;
   focusTick: number;
@@ -89,11 +89,13 @@ const GlobeMarker = memo(function GlobeMarker({
   );
 });
 
-export default function WorldGlobe({ selected, continent, focusTick, dark, onSelect, onProvince, onContinent }: Props) {
+export default function WorldGlobe({ events, selected, continent, focusTick, dark, onSelect, onProvince, onContinent }: Props) {
   const canvasHost = useRef<HTMLDivElement>(null);
   const markerEls = useRef<(HTMLButtonElement | null)[]>([]);
   const handle = useRef<GlobeHandle | null>(null);
   const [failed, setFailed] = useState(false);
+  const eventsRef = useRef(events);
+  eventsRef.current = events;
 
   // callback ล่าสุดเสมอ โดยไม่ต้องสร้างลูกโลกใหม่เมื่อ App re-render
   const cb = useRef({ onSelect, onProvince, onContinent });
@@ -113,15 +115,23 @@ export default function WorldGlobe({ selected, continent, focusTick, dark, onSel
       return;
     }
     handle.current = globe;
+    globe.setEvents(eventsRef.current);
     return () => {
       handle.current = null;
       globe.dispose();
     };
   }, []);
 
+  // เปลี่ยนชุดเหตุการณ์ (เช่น ข้อมูลจริงโหลดเสร็จ / สลับโหมด) โดยไม่สร้างลูกโลกใหม่ ตำแหน่งหมุน/ซูมจึงไม่รีเซ็ต
+  // ต้องอยู่ก่อน sync เพราะ sync อ้างถึงเหตุการณ์ที่เลือกอยู่
+  useEffect(() => {
+    markerEls.current.length = events.length;
+    handle.current?.setEvents(events);
+  }, [events, failed]);
+
   useEffect(() => {
     handle.current?.sync({ continent, selected, dark, focus: focusTick });
-  }, [continent, selected, dark, focusTick]);
+  }, [continent, selected, dark, focusTick, events]);
 
   if (failed) {
     return (
@@ -136,7 +146,7 @@ export default function WorldGlobe({ selected, continent, focusTick, dark, onSel
       <div ref={canvasHost} className="absolute inset-0" />
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {events.map((e, i) => (
-          <GlobeMarker key={e.kind + e.place} e={e} index={i} on={selected === e} refs={markerEls} onSelect={select} />
+          <GlobeMarker key={e.id ?? e.kind + e.place} e={e} index={i} on={selected === e} refs={markerEls} onSelect={select} />
         ))}
       </div>
     </div>

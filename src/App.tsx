@@ -32,6 +32,13 @@ import {
   type ContinentId,
   type HazardEvent,
 } from "./WorldMap";
+import {
+  fetchWorldFeed,
+  isWorldFresh,
+  readCachedWorld,
+  worldTimeLabel,
+  type WorldFeed,
+} from "./worldLive";
 import { EmergencyHub, type EmergencyTab } from "./EmergencyHub";
 import { InKindDonationPanel, VolunteerPanel } from "./CommunityDonateTabs";
 import {
@@ -975,6 +982,54 @@ function App() {
     }
   }, []);
 
+  /* ข้อมูลภัยพิบัติทั่วโลกจริง (USGS + NASA EONET + Open-Meteo + GloFAS) โหลดเมื่อเปิดแท็บทั่วโลกในโหมดข้อมูลจริง */
+  const [worldFeed, setWorldFeed] = useState<WorldFeed | null>(() => readCachedWorld());
+  const [worldLoading, setWorldLoading] = useState(false);
+  const [worldFailed, setWorldFailed] = useState(false);
+  const worldBusy = useRef(false);
+
+  async function refreshWorldFeed() {
+    if (worldBusy.current) return;
+    worldBusy.current = true;
+    setWorldLoading(true);
+    try {
+      const next = await fetchWorldFeed();
+      if (next.sources.some((s) => s.status === "ok")) {
+        setWorldFeed(next);
+        setWorldFailed(false);
+      } else {
+        setWorldFailed(true); // ทุกแหล่งล้มเหลว: คงข้อมูลแคชเดิมไว้ (ถ้ามี)
+      }
+    } catch {
+      setWorldFailed(true);
+    } finally {
+      worldBusy.current = false;
+      setWorldLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (scope > 0 && dataMode === "live" && !isWorldFresh(worldFeed)) void refreshWorldFeed();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, dataMode]);
+
+  const globeEvents = useMemo(
+    () => (dataMode === "live" ? (worldFeed?.events ?? []) : worldEvents),
+    [dataMode, worldFeed],
+  );
+  const worldNotice =
+    dataMode !== "live"
+      ? null
+      : worldLoading && !worldFeed
+        ? "กำลังดึงข้อมูลภัยพิบัติทั่วโลก…"
+        : worldFailed && !worldFeed
+          ? "ดึงข้อมูลสดไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วกดซิงค์ใหม่ หรือสลับเป็นโหมดจำลอง"
+          : worldFeed && worldFeed.events.length === 0
+            ? "ตอนนี้ไม่พบเหตุการณ์เกินเกณฑ์จากแหล่งข้อมูล"
+            : worldFailed
+              ? `ซิงค์ใหม่ไม่สำเร็จ แสดงข้อมูลเมื่อ ${worldFeed?.fetchedLabel} น.`
+              : null;
+
   useEffect(() => {
     if (splash === "done") return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1150,19 +1205,22 @@ function App() {
     );
   }
   function openDataSourcesModal() {
-    const okCount = liveFeed?.agencies.filter((a) => a.status === "ok").length ?? 0;
+    const worldView = scope > 0 && dataMode === "live";
+    const sourceList = worldView ? (worldFeed?.sources ?? []) : (liveFeed?.agencies ?? []);
+    const okCount = sourceList.filter((a) => a.status === "ok").length;
     const sampleMetric = liveFeed?.stationMetrics[resolvedUserProvince ?? province];
     setModal({
       title: "ศูนย์รวมข้อมูลหลายหน่วยงาน",
       body: (
         <div className="space-y-2.5 text-[11.5px]">
           <p className="rounded-xl border border-[#e8c658] bg-[var(--pale)] px-2.5 py-2 font-semibold text-[var(--accent-ink)]">
-            ระบบดึงข้อมูลสาธารณะจาก {okCount || 3} หน่วยงาน (Fetch → Normalize → จับคู่ 77 จังหวัด →
-            แคชในเครื่อง)
+            {worldView
+              ? `ระบบดึงข้อมูลสาธารณะทั่วโลกจาก ${okCount || 4} แหล่ง (Fetch → Normalize → จัดเข้า 7 ทวีป → แคชในเครื่อง)`
+              : `ระบบดึงข้อมูลสาธารณะจาก ${okCount || 3} หน่วยงาน (Fetch → Normalize → จับคู่ 77 จังหวัด → แคชในเครื่อง)`}
           </p>
 
           <div className="space-y-1.5">
-            {(liveFeed?.agencies ?? []).map((ag) => (
+            {sourceList.map((ag) => (
               <div
                 key={ag.id}
                 className="flex items-start justify-between gap-2 rounded-xl border border-[var(--line)] bg-[var(--soft)] p-2.5"
@@ -1196,7 +1254,7 @@ function App() {
             </div>
           </div>
 
-          {sampleMetric && (
+          {!worldView && sampleMetric && (
             <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2.5">
               <strong className="text-[11px] font-extrabold">
                 ค่าที่อ่านได้ล่าสุด ({resolvedUserProvince ?? province})
@@ -1210,18 +1268,20 @@ function App() {
 
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-[10px] text-[var(--muted)]">
-              อัปเดตล่าสุด: {liveFeed ? `${liveFeed.fetchedLabel} น.` : "ยังไม่ได้ซิงค์"}
+              อัปเดตล่าสุด:{" "}
+              {(worldView ? worldFeed : liveFeed) ? `${(worldView ? worldFeed : liveFeed)?.fetchedLabel} น.` : "ยังไม่ได้ซิงค์"}
             </span>
             <button
               type="button"
-              disabled={liveLoading}
+              disabled={worldView ? worldLoading : liveLoading}
               onClick={() => {
-                void refreshLiveFeed();
+                if (worldView) void refreshWorldFeed();
+                else void refreshLiveFeed();
                 setModal(null);
               }}
               className="rounded-xl bg-[var(--yellow)] px-3 py-1.5 text-[11.5px] font-extrabold text-[#24231e] disabled:opacity-60"
             >
-              {liveLoading ? "กำลังซิงค์..." : "ซิงค์ข้อมูลใหม่"}
+              {(worldView ? worldLoading : liveLoading) ? "กำลังซิงค์..." : "ซิงค์ข้อมูลใหม่"}
             </button>
           </div>
         </div>
@@ -1810,19 +1870,25 @@ function App() {
                           >
                             <span
                               className={`h-1.5 w-1.5 flex-none rounded-full ${
-                                liveLoading
+                                (scope > 0 && dataMode === "live" ? worldLoading : liveLoading)
                                   ? "bg-[#eab308]"
-                                  : liveFeed?.agencies.some((a) => a.status === "ok")
+                                  : (scope > 0 && dataMode === "live" ? worldFeed?.sources : liveFeed?.agencies)?.some((a) => a.status === "ok")
                                     ? "bg-[#16a34a]"
                                     : "bg-[#9ca3af]"
                               }`}
                             />
                             <span className="truncate">
-                              {liveLoading
-                                ? "กำลังซิงค์ 3 หน่วยงาน..."
-                                : liveFeed
-                                  ? `3 หน่วยงาน · ${liveFeed.fetchedLabel}`
-                                  : "ดูแหล่งข้อมูล"}
+                              {scope > 0 && dataMode === "live"
+                                ? worldLoading
+                                  ? "กำลังซิงค์ทั่วโลก..."
+                                  : worldFeed
+                                    ? `${worldFeed.sources.filter((s) => s.status === "ok").length}/${worldFeed.sources.length} แหล่ง · ${worldFeed.fetchedLabel}`
+                                    : "ดูแหล่งข้อมูล"
+                                : liveLoading
+                                  ? "กำลังซิงค์ 3 หน่วยงาน..."
+                                  : liveFeed
+                                    ? `3 หน่วยงาน · ${liveFeed.fetchedLabel}`
+                                    : "ดูแหล่งข้อมูล"}
                             </span>
                           </button>
                         </div>
@@ -2018,6 +2084,9 @@ function App() {
                     )}
                     {scope > 0 && (
                       <WorldMap
+                        events={globeEvents}
+                        live={dataMode === "live"}
+                        notice={worldNotice}
                         selected={event}
                         continent={continent}
                         focusTick={focusTick}
@@ -2037,7 +2106,7 @@ function App() {
                         <span className="grab" />
                         <div className="sheet-top">
                           <div className="sheet-kicker">
-                            <span /> สถานการณ์ในพื้นที่ · ข้อมูลจำลอง
+                            <span /> สถานการณ์ในพื้นที่ · {event.source ? `ข้อมูลจริงจาก ${event.source}` : "ข้อมูลจำลอง"}
                           </div>
                           <button className="plain sheet-close" aria-label="ปิดรายละเอียด" onClick={() => setEvent(null)}>
                             <Icon name="close" size={15} />
@@ -2050,7 +2119,18 @@ function App() {
                             {riskLabels[eventLevel(event)]}
                           </span>
                         </div>
-                        <p>{eventTitle(event)} ติดตามประกาศจากหน่วยงานในพื้นที่</p>
+                        <p>
+                          {eventTitle(event)}
+                          {event.time ? ` · ${worldTimeLabel(event.time)} น.` : ""} ติดตามประกาศจากหน่วยงานในพื้นที่
+                          {event.url && (
+                            <>
+                              {" "}
+                              <a href={event.url} target="_blank" rel="noopener noreferrer" className="font-bold underline">
+                                ดูต้นทาง
+                              </a>
+                            </>
+                          )}
+                        </p>
                       </section>
                     )}
                     {scope > 0 && !event && continent && (
@@ -2059,8 +2139,8 @@ function App() {
                         <div className="sheet-top">
                           <div className="sheet-kicker">
                             <span />{" "}
-                            {dataMode === "live" && liveFeed
-                              ? "สถานการณ์ในทวีป · USGS สด + จำลอง"
+                            {dataMode === "live"
+                              ? `สถานการณ์ในทวีป · ข้อมูลจริง${worldFeed ? ` ${worldFeed.fetchedLabel} น.` : ""}`
                               : "สถานการณ์ในทวีป · ข้อมูลจำลอง"}
                           </div>
                           <button className="plain sheet-close" aria-label="ปิดรายละเอียดทวีป" onClick={() => setContinent(null)}>
@@ -2068,11 +2148,7 @@ function App() {
                           </button>
                         </div>
                         {(() => {
-                          const base =
-                            dataMode === "live" && liveFeed
-                              ? [...liveFeed.liveEarthquakes, ...worldEvents]
-                              : worldEvents;
-                          const list = base
+                          const list = globeEvents
                             .filter((e) => e.continent === continent)
                             .sort((a, b) => eventLevel(b) - eventLevel(a))
                             .slice(0, 16);
@@ -2087,11 +2163,16 @@ function App() {
                                 </span>
                               </div>
                               {list.length === 0 ? (
-                                <p>ยังไม่มีเหตุการณ์ภัยพิบัติในข้อมูลจำลองของทวีปนี้ ติดตามประกาศจากหน่วยงานในพื้นที่</p>
+                                <p>
+                                  {dataMode === "live"
+                                    ? "ตอนนี้ไม่พบเหตุการณ์เกินเกณฑ์ในทวีปนี้จากแหล่งข้อมูลที่ใช้"
+                                    : "ยังไม่มีเหตุการณ์ภัยพิบัติในข้อมูลจำลองของทวีปนี้"}{" "}
+                                  ติดตามประกาศจากหน่วยงานในพื้นที่
+                                </p>
                               ) : (
                                 <ul className="mt-1.5 max-h-[104px] space-y-1 overflow-y-auto">
                                   {list.map((e, idx) => (
-                                    <li key={`${e.kind}-${e.place}-${idx}`}>
+                                    <li key={e.id ?? `${e.kind}-${e.place}-${idx}`}>
                                       <button
                                         type="button"
                                         className="flex w-full items-center gap-2 rounded-lg bg-[var(--soft)] px-2.5 py-1.5 text-left text-[11.5px]"

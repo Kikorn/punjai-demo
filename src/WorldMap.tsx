@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, type ReactNode } from "react";
 import { provinceAtLatLon } from "./thailandGeo";
 
-/* ข้อมูลทั้งหมดในไฟล์นี้เป็นข้อมูลจำลอง
+/* ข้อมูลเหตุการณ์ในไฟล์นี้ (events) เป็นชุดจำลองสำหรับโหมด "จำลอง" ส่วนโหมด "ข้อมูลจริง" ดึงจาก API ใน worldLive.ts
    ไฟล์นี้อยู่ใน bundle หลัก (เบา) ส่วนลูกโลก 3 มิติ (three.js + ข้อมูลเส้นขอบโลก) แยกเป็น chunk
    ที่โหลดเมื่อเปิดแท็บ "ทั่วโลก" เท่านั้น (ดู WorldGlobe.tsx) */
 
@@ -61,6 +61,19 @@ export type HazardEvent = {
   province: string | null;
   /** ทวีปที่เหตุการณ์นี้สังกัด (เหตุการณ์กลางทะเลนับเข้าทวีปที่ใกล้ที่สุด) */
   continent: ContinentId;
+  /* ฟิลด์ด้านล่างมีเฉพาะเหตุการณ์จริงจาก API (ดู worldLive.ts) */
+  /** รหัสไม่ซ้ำ ใช้เป็น key ของจุดบนลูกโลก */
+  id?: string;
+  /** ระดับ 1-3 ที่กำหนดเอง ใช้เมื่อแหล่งข้อมูลไม่มีค่าตัวเลขตามเกณฑ์ของชนิดภัย */
+  level?: 1 | 2 | 3;
+  /** ข้อความหัวข้อที่กำหนดเอง แทนข้อความจากสูตรตามชนิดภัย */
+  title?: string;
+  /** ชื่อแหล่งข้อมูล เช่น USGS (ไม่มี = ข้อมูลจำลอง) */
+  source?: string;
+  /** ลิงก์ไปหน้าเหตุการณ์ต้นทาง */
+  url?: string;
+  /** เวลาเกิดเหตุ/เวลาที่อ่านค่า (ms) */
+  time?: number;
 };
 const raw: [HazardKind, string, number, number, number][] = [
   ["quake", "เชียงราย", 99.85, 19.9, 4.1],
@@ -164,8 +177,9 @@ const titles: Record<HazardKind, (v: number) => string> = {
   landslide: (v) => `ดินถล่ม ฝนสะสม ${v} มม.`,
   flood: (v) => `อุทกภัย ระดับน้ำ ${v} ซม.`,
 };
-export const eventTitle = (e: HazardEvent) => titles[e.kind](e.value);
+export const eventTitle = (e: HazardEvent) => e.title ?? titles[e.kind](e.value);
 export const eventLevel = (e: HazardEvent) => {
+  if (e.level) return e.level;
   const [a, b] = thresholds[e.kind];
   return e.value >= b ? 3 : e.value >= a ? 2 : 1;
 };
@@ -217,6 +231,9 @@ class GlobeBoundary extends Component<{ children: ReactNode }, { failed: boolean
 }
 
 export function WorldMap({
+  events,
+  live,
+  notice,
   selected,
   continent,
   focusTick,
@@ -225,6 +242,12 @@ export function WorldMap({
   onProvince,
   onContinent,
 }: {
+  /** เหตุการณ์ที่จะแสดงบนลูกโลก (จริงจาก API หรือชุดจำลอง) */
+  events: HazardEvent[];
+  /** true = ข้อมูลจริง (ป้ายมุมล่างจะไม่เขียนว่าจำลอง) */
+  live: boolean;
+  /** ข้อความสถานะบนลูกโลก เช่น กำลังโหลด / โหลดไม่สำเร็จ */
+  notice?: string | null;
   selected: HazardEvent | null;
   continent: ContinentId | null;
   /** เปลี่ยนค่าทุกครั้งที่กดเลือกทวีป (แม้เป็นทวีปเดิม) เพื่อสั่งให้ลูกโลกหมุนกลับมาหาทวีปที่เลือก */
@@ -259,6 +282,7 @@ export function WorldMap({
         <GlobeBoundary>
           <Suspense fallback={<Notice>กำลังโหลดลูกโลก…</Notice>}>
             <WorldGlobe
+              events={events}
               selected={selected}
               continent={continent}
               focusTick={focusTick}
@@ -269,6 +293,14 @@ export function WorldMap({
             />
           </Suspense>
         </GlobeBoundary>
+        {notice && (
+          <div
+            role="status"
+            className="pointer-events-none absolute top-2 left-1/2 z-20 max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-full border border-[var(--line)] bg-[var(--surface)]/95 px-3 py-1 text-center text-[11px] font-bold shadow-sm"
+          >
+            {notice}
+          </div>
+        )}
         <div className="pointer-events-none absolute bottom-2 left-2 z-20 flex max-w-[calc(100%-5rem)] flex-col gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface)]/95 px-2.5 py-1.5 text-[10.5px] shadow-sm">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
             {legend.map(([kind, label]) => (
@@ -288,7 +320,7 @@ export function WorldMap({
               }}
             />
             <span className="font-semibold text-[var(--muted)]">สูง</span>
-            <span className="ml-auto font-medium text-[var(--muted)]">· จำลอง</span>
+            <span className="ml-auto font-medium text-[var(--muted)]">{live ? "· ข้อมูลจริง" : "· จำลอง"}</span>
           </div>
         </div>
       </div>

@@ -18,7 +18,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { provinceAt } from "./DisasterFX";
-import { continentById, eventLevel, eventRank, events, toProvinceMap, type ContinentId, type HazardEvent } from "./WorldMap";
+import { continentById, eventLevel, eventRank, toProvinceMap, type ContinentId, type HazardEvent } from "./WorldMap";
 import { buildBase, countryLabels, hitTest, paintHighlight } from "./worldGeo";
 
 /* ลูกโลก 3 มิติ: ฉาก three.js + การลาก/ซูม/กด + ตำแหน่งจุดเหตุการณ์
@@ -73,7 +73,7 @@ export type GlobeCallbacks = {
   onContinent: (id: ContinentId | null) => void;
 };
 export type GlobeState = { continent: ContinentId | null; selected: HazardEvent | null; dark: boolean; focus: number };
-export type GlobeHandle = { sync: (s: GlobeState) => void; dispose: () => void };
+export type GlobeHandle = { sync: (s: GlobeState) => void; setEvents: (list: HazardEvent[]) => void; dispose: () => void };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const wrapRad = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -230,16 +230,18 @@ export function createGlobe(
   }
 
   /* ----- จุดเหตุการณ์ ----- */
-  const n = events.length;
-  const evDir = events.map((e) => dirOf(e.lon * D2R, e.lat * D2R));
-  const order = events.map((_, i) => i).sort((a, b) => eventRank(events[b]) - eventRank(events[a]));
-  const sx = new Float32Array(n);
-  const sy = new Float32Array(n);
-  const lastX = new Float32Array(n).fill(-99999);
-  const lastY = new Float32Array(n).fill(-99999);
-  const facing = new Uint8Array(n);
-  const shown = new Uint8Array(n);
-  const hidden = new Uint8Array(n).fill(1); // ตรงกับ data-hide เริ่มต้นที่ React ใส่ไว้
+  // ชุดเหตุการณ์เปลี่ยนได้ตอนใช้งาน (ข้อมูลจริงโหลดเสร็จ / สลับโหมด) จึงสร้างอาร์เรย์ใหม่ใน setEvents
+  let events: HazardEvent[] = [];
+  let n = 0;
+  let evDir: Vector3[] = [];
+  let order: number[] = [];
+  let sx = new Float32Array(0);
+  let sy = new Float32Array(0);
+  let lastX = new Float32Array(0);
+  let lastY = new Float32Array(0);
+  let facing = new Uint8Array(0);
+  let shown = new Uint8Array(0);
+  let hidden = new Uint8Array(0); // 1 = ซ่อนอยู่ (ตรงกับ data-hide)
   const tmp = new Vector3();
 
   function updateMarkers() {
@@ -331,10 +333,32 @@ export function createGlobe(
   const lshown = new Uint8Array(nl);
   const lhidden = new Uint8Array(nl).fill(1);
   // สิ่งที่ป้ายใหม่ห้ามทับ: จุดเหตุการณ์ที่โชว์อยู่ + ป้ายที่วางไปแล้ว (จุดกลางและครึ่งกว้าง/ครึ่งสูง)
-  const ox = new Float32Array(n + nl);
-  const oy = new Float32Array(n + nl);
-  const ohw = new Float32Array(n + nl);
-  const ohh = new Float32Array(n + nl);
+  // ขนาดขึ้นกับจำนวนเหตุการณ์ จึงสร้างใหม่ใน setEvents
+  let ox = new Float32Array(nl);
+  let oy = new Float32Array(nl);
+  let ohw = new Float32Array(nl);
+  let ohh = new Float32Array(nl);
+
+  function setEvents(list: HazardEvent[]) {
+    events = list;
+    n = list.length;
+    evDir = list.map((e) => dirOf(e.lon * D2R, e.lat * D2R));
+    order = list.map((_, i) => i).sort((a, b) => eventRank(list[b]) - eventRank(list[a]));
+    sx = new Float32Array(n);
+    sy = new Float32Array(n);
+    lastX = new Float32Array(n).fill(-99999);
+    lastY = new Float32Array(n).fill(-99999);
+    facing = new Uint8Array(n);
+    shown = new Uint8Array(n);
+    hidden = new Uint8Array(n).fill(1);
+    ox = new Float32Array(n + nl);
+    oy = new Float32Array(n + nl);
+    ohw = new Float32Array(n + nl);
+    ohh = new Float32Array(n + nl);
+    // จุดที่ React ใช้ซ้ำ (key เดิม) อาจกำลังโชว์อยู่ ให้ซ่อนก่อนแล้วเฟรมถัดไปจะโชว์ตามเงื่อนไขปกติ
+    for (let i = 0; i < n; i++) markerEls[i]?.setAttribute("data-hide", "");
+    requestRender();
+  }
 
   /** ต้องเรียกหลัง updateMarkers() เพราะใช้ตำแหน่ง/สถานะโชว์ของจุดเหตุการณ์ (sx, sy, shown) */
   function updateLabels() {
@@ -709,6 +733,7 @@ export function createGlobe(
   requestRender();
 
   return {
+    setEvents,
     sync(s) {
       if (s.dark !== dark) {
         dark = s.dark;
