@@ -216,11 +216,20 @@ const CRACKS = crackPath(7, 150);
 const SPIRAL_A = spiralPath(0);
 const SPIRAL_B = spiralPath(Math.PI);
 
+/** สีประจำภัยแต่ละชนิด ใช้ร่วมกันทั้งแผนที่จังหวัดและแผนที่อาเซียน/โลก (WorldMap) เพื่อให้สีตรงกัน */
+export const hazardColor = {
+  flood: "#1f8fff",
+  quake: "#e5533d",
+  storm: "#46618a", // ไอคอนพายุ/ฝนใช้โทนเดียวกัน (พื้นที่บนแผนที่จังหวัดใช้ #2d3f63 ที่ความโปร่งใสต่ำ)
+  rain: "#3d86fc", // หยดน้ำของไอคอนฝน
+  landslide: "#8a5a34",
+} as const;
+
 const tints = [
-  { color: "#1f8fff", op: [0, 0.3, 0.44, 0.58] }, // flood
-  { color: "#e5533d", op: [0, 0.12, 0.2, 0.3] }, // quake
+  { color: hazardColor.flood, op: [0, 0.3, 0.44, 0.58] }, // flood
+  { color: hazardColor.quake, op: [0, 0.12, 0.2, 0.3] }, // quake
   { color: "#2d3f63", op: [0, 0.16, 0.26, 0.36] }, // storm
-  { color: "#8a5a34", op: [0, 0.16, 0.26, 0.36] }, // landslide
+  { color: hazardColor.landslide, op: [0, 0.16, 0.26, 0.36] }, // landslide
 ];
 
 /* ---------- area overlays (clipped to at-risk provinces) ---------- */
@@ -241,7 +250,7 @@ export const FxAreas = memo(function FxAreas({
     [risks],
   );
   const all = useMemo(
-    () => provinceInfo.filter((p) => risks[p.i] >= 2).map((p) => p.path).join(""), // particles only on the two darkest reds (sev 2-3)
+    () => provinceInfo.filter((p) => risks[p.i] > 0).map((p) => p.path).join(""),
     [risks],
   );
   const flashTiming = [
@@ -402,22 +411,6 @@ export function CycloneIcon() {
   );
 }
 
-/** อุทกภัย: บ้านจมน้ำ */
-export function FloodIcon() {
-  return (
-    <>
-      <circle r="12" fill="#e4f1ff" stroke="#0a3fa8" strokeWidth="1.7" />
-      <path d="M-5.5-1.5h11V6h-11Z" fill="#fff4d6" />
-      <path d="M-8 0L0-8.5 8 0Z" fill="#d9534f" />
-      <rect x="-1.6" y="-.6" width="3.2" height="3.2" rx=".4" fill="#5b7fb8" />
-      <g className="fx-bob">
-        <path d="M-10.6 3.5q2.65-2.4 5.3 0t5.3 0 5.3 0 5.3 0Q9 11.2 0 11.3-9 11.2-10.6 3.5Z" fill="#2f7cf0" />
-        <path d="M-7 7.2q1.75-1.4 3.5 0t3.5 0 3.5 0 3.5 0" fill="none" stroke="#fff" strokeWidth=".9" strokeLinecap="round" />
-      </g>
-    </>
-  );
-}
-
 export function RainIcon() {
   return (
     <>
@@ -502,8 +495,7 @@ export const FxIcons = memo(function FxIcons({
   /** zoom tier from zoomTier(); badge *size* is driven by the --fx-s CSS variable on the <svg> */
   tier: number;
 }) {
-  const minSev = 2; // icons only on the two darkest-red levels
-  void tier;
+  const minSev = disaster === 0 ? (tier === 2 ? 2 : 1) : tier === 2 ? 3 : tier === 1 ? 2 : 1;
   const items = useMemo(
     () => provinceInfo.filter((p) => risks[p.i] >= minSev),
     [risks, minSev],
